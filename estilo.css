@@ -1315,18 +1315,20 @@ h1 em, h2 em, .hist-legenda em, .quiz-resultado h3 em { font-family: var(--f-des
 /* =========================================================
    VIAGEM x FOCO: entre os tópicos só a estrada; no tópico, a estrada desfoca
    ========================================================= */
-.com-foco .etapa > section, .com-foco .trilho > section { min-height: 100vh; align-content: center; position: sticky; top: 0; }
-.com-foco .etapa > .nichos { min-height: 0; position: relative; }
-/* trecho de estrada entre dois tópicos: sobra menos de meia tela de rolagem */
+.com-foco .etapa > :first-child { min-height: 100vh; align-content: center; position: sticky; top: 0; }
+.com-foco .palco-caminho { display: flex; flex-direction: column; }
+.com-foco .palco-caminho > .caminho { flex: 1; align-content: center; padding-block: 70px 40px; }
+/* a rolagem do intervalo é a mesma entre todos os tópicos */
 .com-foco .etapa { position: relative; margin-top: -58vh; }
 .com-foco .etapa.fora, .com-foco .etapa.fora * { pointer-events: none !important; }
-/* descanso: o tópico fica firme na tela por um trecho antes de sair */
-.com-foco .etapa:not(.ultima)::after { content: ""; display: block; height: 22vh; }
-.com-foco .etapa:has(> .trilho)::after { height: 4vh; }
-.com-foco .trilho-portfolio::after { content: ""; display: block; height: 18vh; }
-@media (pointer: coarse) { .com-foco .etapa:not(.ultima)::after { height: 40vh; } .com-foco .etapa:has(> .trilho)::after { height: 24vh; } }
-@media (min-width: 1081px) { .com-foco .trilho-caminho::after { content: ""; display: block; height: 110vh; } }
-@media (min-width: 901px) { .com-foco .trilho-portfolio::after { height: calc(8 * 170px + 18vh); } }
+/* no toque, a "trava" é um trecho firme de rolagem, igual em todos; no mouse quem segura é o site.js */
+@media (pointer: coarse) { .com-foco .etapa:not(.ultima)::after { content: ""; display: block; height: 62vh; } }
+/* aviso de saída: só aparece quando a pessoa começa a empurrar para fora do tópico */
+.seguir { --p: 0; position: fixed; left: 50%; bottom: 26px; z-index: 55; transform: translate(-50%, 14px); opacity: 0; pointer-events: none; display: flex; align-items: baseline; gap: 10px; padding: 11px 20px 14px; border-radius: 14px; overflow: hidden; white-space: nowrap; background: rgba(9, 11, 28, .94); box-shadow: inset 0 0 0 1px rgba(150, 170, 255, .2); font-size: 14px; color: #aab2dc; transition: opacity .25s, transform .25s; }
+.seguir.on { opacity: 1; transform: translate(-50%, 0); }
+.seguir b { color: #eef1ff; font-weight: 600; }
+.seguir-barra { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; transform-origin: 0 50%; transform: scaleX(var(--p)); background: linear-gradient(90deg, #74d3e6, #a68be0, #dc86d6); }
+@media (max-width: 600px) { .seguir { left: 14px; right: 88px; transform: translate(0, 14px); bottom: 24px; } .seguir.on { transform: none; } .seguir-txt { display: none; } .seguir b { overflow: hidden; text-overflow: ellipsis; } }
 .com-foco .estrada-veu::after { content: ""; position: absolute; inset: 0; background: #070916; opacity: calc(var(--foco, 0) * .5); }
 /* nos tópicos, os mesmos neons em versão mais calma; a cor forte fica para a estrada */
 .com-foco .etapa {

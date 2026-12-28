@@ -57,6 +57,7 @@
 <!-- Rodovia 3D que atravessa o site (estrada3d.js) -->
 <canvas class="estrada3d" id="estrada3d" aria-hidden="true"></canvas>
 <div class="estrada-veu" aria-hidden="true"></div>
+<div class="seguir" id="seguir" aria-hidden="true"><span class="seguir-txt">Continue rolando</span><b id="seguirNome"></b><i class="seguir-barra"></i></div>
 
 <header class="topo" id="topoFixo">
   <div class="topo-int">
@@ -185,7 +186,7 @@
 
   <!-- KM 02 · CAMINHO DO CLIENTE -->
   <div class="etapa">
-  <div class="trilho trilho-caminho">
+  <div class="palco palco-caminho">
   <section class="caminho" id="caminho" aria-labelledby="caminho-titulo">
     <div class="caminho-pino">
       <div class="faixa-int">
@@ -227,7 +228,6 @@
       </div>
     </div>
   </section>
-  </div>
 
   <!-- KM 03 · NICHOS -->
   <section class="nichos" aria-label="Para quem fazemos sites">
@@ -239,17 +239,17 @@
     </div>
   </section>
   </div>
+  </div>
 
   <!-- KM 05 · PORTFÓLIO -->
   <div class="etapa">
-  <div class="trilho trilho-portfolio">
   <section class="portfolio" id="portfolio" aria-labelledby="portfolio-titulo">
     <div class="portfolio-pino">
       <div class="faixa-int portfolio-cab">
         <header class="cab">
           <span class="km"><b>KM 03</b> Portfólio</span>
           <h2 id="portfolio-titulo">Passe pelos sites, <em>nível por nível.</em></h2>
-          <p>O mesmo negócio feito no Nível 1, 2 e 3. Role para passar pelos sites e toque para abrir o site de verdade. São projetos conceito, com nomes e contatos fictícios.</p>
+          <p>O mesmo negócio feito no Nível 1, 2 e 3. Use as setas ou arraste para passar e toque para abrir o site de verdade. São projetos conceito, com nomes e contatos fictícios.</p>
         </header>
         <div class="cf-niveis" role="group" aria-label="Ir para o nível">
           <button class="cf-nv" data-ir="1" style="--nv: var(--n1)"><b>N1</b><span>Essencial</span></button>
@@ -323,7 +323,6 @@
       </div>
     </div>
   </section>
-  </div>
   </div>
 
   <!-- KM 04 · TRÊS NÍVEIS NA PISTA (pista.js) -->

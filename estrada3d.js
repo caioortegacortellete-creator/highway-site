@@ -71,23 +71,48 @@
   }));
 
   /* ---------- o traçado: um trecho por seção ---------- */
-  /* L = comprimento do trecho, igual em qualquer tela. Cada um tem folga para a câmera parar antes do seu
-     cenário sem ficar embaixo (ou em cima) do cenário anterior. Onde ela para: ver "paradas". */
+  /* As paradas são equidistantes: PARADA_1, PARADA_1 + INTERVALO, + INTERVALO... O resto da pista é montado a partir delas.
+     Cada tópico tem um cenário (topo = altura, larg = largura) que precisa caber na tela; a distância para enquadrá-lo
+     diz onde o cenário fica (marco) e, daí, quanto mede cada trecho. "antes" = quanto do trecho vem antes do cenário. */
+  const PARADA_1 = 204, INTERVALO = 84;
+  const PLACA = { topo: 15, larg: 20, largEmPe: 15 };
   const TRECHOS = [
-    { sel: "#hero", L: 170, giro: 0, sobe: 0, tema: "cidade", fixo: true },
-    { sel: "#caminho", giro: -60, sobe: 0, tema: "curva", L: 56 },
-    { sel: ".nichos", giro: 0, sobe: 0, tema: "portico", L: 60 },
-    { sel: "#portfolio", giro: 0, sobe: 0, tema: "outdoors", L: 100 },
-    { sel: "#pista", giro: 45, sobe: 18, tema: "rampa", L: 64 },
-    { sel: "#planos", giro: 0, sobe: 0, tema: "pedagio", L: 76 },
-    { sel: "#quiz", giro: -70, sobe: 0, tema: "elevado", L: 64 },
-    { sel: "#como-funciona", giro: 0, sobe: -18, tema: "descida", L: 64 },
-    { sel: ".porque", giro: 35, sobe: 0, tema: "tunel", L: 56 },
-    { sel: "#equipe", giro: 0, sobe: 0, tema: "passarela", L: 84 },
-    { sel: "#duvidas", giro: 0, sobe: 0, tema: "praca", L: 66 },
-    { sel: "#contato", giro: 0, sobe: 0, tema: "chegada", L: 44 },
-    { sel: ".rodape", L: 120, giro: 0, sobe: 0, tema: "chegada", fixo: true }
+    { sel: "#hero", giro: 0, sobe: 0, tema: "cidade" },
+    { sel: "#caminho", giro: -40, sobe: 0, tema: "curva", antes: 6, cena: PLACA },
+    { sel: ".nichos", giro: -20, sobe: 0, tema: "portico", antes: 8 },
+    { sel: "#portfolio", giro: 0, sobe: 0, tema: "outdoors", antes: 14, cena: { topo: 15.6, larg: 42, largEmPe: 20 } },
+    { sel: "#pista", giro: 45, sobe: 18, tema: "rampa", antes: 6, cena: PLACA },
+    { sel: "#planos", giro: 0, sobe: 0, tema: "pedagio", antes: 24, cena: { topo: 10.6, larg: 23 } },
+    { sel: "#quiz", giro: -70, sobe: 0, tema: "elevado", antes: 6, cena: PLACA },
+    { sel: "#como-funciona", giro: 0, sobe: -18, tema: "descida", antes: 6, cena: PLACA },
+    { sel: ".porque", giro: 35, sobe: 0, tema: "tunel", antes: 6, cena: PLACA },
+    { sel: "#equipe", giro: 0, sobe: 0, tema: "passarela", antes: 40, cena: { topo: 20.4, larg: 24 } },
+    { sel: "#duvidas", giro: 0, sobe: 0, tema: "praca", antes: 30, cena: { topo: 11.2, larg: 27 } },
+    { sel: "#contato", giro: 0, sobe: 0, tema: "chegada", cena: { topo: 55, larg: 48 } },
+    { sel: ".rodape", giro: 0, sobe: 0, tema: "chegada" }
   ];
+  const FOV_VIAGEM = 62, PREDIO = 48;   // PREDIO = distância do fim da pista até a fachada do destino
+  let fovParada = 44;
+  const distQuadro = (c) => {
+    const asp = window.innerWidth / window.innerHeight, emPe = asp < 1, rad = Math.PI / 180;
+    fovParada = emPe ? 56 : 44;
+    const th = Math.tan((fovParada / 2) * rad) * asp, larg = emPe && c.largEmPe ? c.largEmPe : c.larg;
+    for (let D = 18; D < 130; D += 0.5) {
+      const real = Math.hypot(D, 2.6), meia = (Math.atan2(c.topo - 3.4, real) + Math.atan2(2.9, real)) / 2;
+      if (meia <= fovParada * rad * 0.5 * 0.76 && larg / 2 / real <= th * (emPe ? 0.94 : 0.82)) return D;
+    }
+    return 130;
+  };
+  {
+    const par = (v) => 2 * Math.round(v / 2);
+    let k = 0;
+    TRECHOS.forEach((tr) => { if (tr.cena) tr.marco = PARADA_1 + INTERVALO * k++ + distQuadro(tr.cena); });
+    const cam = TRECHOS[1], led = TRECHOS[2], out = TRECHOS[3];
+    led.marco = cam.marco + (out.marco - out.antes - cam.marco) * 0.55;
+    const fim = par(TRECHOS[11].marco - PREDIO), inis = TRECHOS.map((tr) => (tr.antes ? par(tr.marco - tr.antes) : 0));
+    inis[12] = fim - 20; inis[11] = Math.min(inis[12] - 20, par(TRECHOS[10].marco + 26)); inis.push(fim);
+    TRECHOS.forEach((tr, i) => { tr.L = inis[i + 1] - inis[i]; });
+  }
   const PASSO = 2;
   const A = [];
   {
@@ -300,8 +325,7 @@
   TRECHOS.forEach((tr, i) => {
     if (i === 0 || tr.sel === ".rodape" || ["pedagio", "praca", "passarela", "chegada"].includes(tr.tema)) return;
     const [km, titulo] = tr.sel === ".nichos" ? ["PÓRTICO", "Sites sob medida"] : textoKm(tr.sel, ["", tr.tema]);
-    if (tr.sel !== ".nichos") tr.quadro = tr.tema === "outdoors" ? { d: tr.ini + 14, topo: 15.6, larg: 42, largEmPe: 20 } : { d: tr.ini + 6, topo: 15, larg: 20, largEmPe: 15 };
-    portico(tr.ini + 6, km || "", titulo || "", coresPlaca[i % 3]);
+    portico(tr.tema === "portico" ? tr.marco - 7 : tr.tema === "outdoors" ? tr.marco - 8 : tr.marco, km || "", titulo || "", coresPlaca[i % 3]);
   });
   const pintarPlacas = () => placas.forEach((pl) => { desenharPlaca(pl.c.getContext("2d"), 1024, 256, pl.km, pl.titulo, pl.cor); pl.t.needsUpdate = true; });
   pintarPlacas();
@@ -331,7 +355,7 @@
   const nichosTr = trechoDo("portico");
   let texLed = null;
   if (nichosTr) {
-    const p = em(nichosTr.ini + 14);
+    const p = em(nichosTr.marco);
     const c = tela(2048, 128, (g, w, h) => {
       g.fillStyle = "#03040b"; g.fillRect(0, 0, w, h);
       g.font = "700 70px 'Plus Jakarta Sans', sans-serif"; g.textBaseline = "middle";
@@ -354,7 +378,7 @@
     const sites = ["estetica-n1", "advocacia-n1", "otica-n1", "estetica-n2", "advocacia-n2", "otica-n2", "estetica-n3", "advocacia-n3", "otica-n3"];
     const corNv = [COR.c, COR.r, COR.m];
     sites.forEach((s, k) => {
-      const d = outTr.ini + 14 + k * ((outTr.L - 22) / 9), p = em(d), sl = k % 2 ? 1 : -1;
+      const d = outTr.marco + k * 5.4, p = em(d), sl = k % 2 ? 1 : -1;
       const c = lado(p, sl * (LARG / 2 + 13), 9.5), ang = anguloFrente(p.h, sl, 0.5);
       const tex = loader.load(`imagens/prints/${s}-topo.webp`);
       const quadro = new THREE.Mesh(new THREE.PlaneGeometry(15, 9.4), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
@@ -370,8 +394,7 @@
   /* pedágio dos planos: três cabines, uma para cada nível */
   const pedTr = trechoDo("pedagio");
   if (pedTr) {
-    const p = em(pedTr.ini + pedTr.L * 0.5);
-    pedTr.quadro = { d: pedTr.ini + pedTr.L * 0.5, topo: 10.6, larg: LARG + 7 };
+    const p = em(pedTr.marco);
     const teto = new THREE.Mesh(caixa, matEscuro); teto.position.copy(lado(p, 0, 8)); teto.rotation.y = -p.h; teto.scale.set(LARG + 8, 0.9, 7); cena.add(teto);
     const pintarPedagio = (g, w, h) => {
       g.clearRect(0, 0, w, h); g.fillStyle = "#070920"; g.fillRect(0, 0, w, h);
@@ -397,8 +420,7 @@
   const pracaTr = trechoDo("praca");
   let cancelas = [], dPraca = 0;
   if (pracaTr) {
-    dPraca = pracaTr.ini + pracaTr.L * 0.62;
-    pracaTr.quadro = { d: dPraca, topo: 11.2, larg: LARG + 11 };
+    dPraca = pracaTr.marco;
     const p = em(dPraca);
     const largura = LARG + 10;
     const cobertura = new THREE.Mesh(caixa, new THREE.MeshBasicMaterial({ color: 0x10143a })); cobertura.position.copy(lado(p, 0, 7.4)); cobertura.rotation.y = -p.h; cobertura.scale.set(largura, 0.7, 6); cena.add(cobertura);
@@ -438,8 +460,7 @@
   /* passarela da equipe: uma ponte de pedestres sobre a rodovia com um telão para cada sócio */
   const passTr = trechoDo("passarela");
   if (passTr) {
-    const dP = passTr.ini + 62, p = em(dP);
-    passTr.quadro = { d: dP, topo: 20.4, larg: LARG + 8 };
+    const dP = passTr.marco, p = em(dP);
     const ALT = 8.5, larg = LARG + 14, virado = anguloFrente(p.h);
     const deck = new THREE.Mesh(caixa, new THREE.MeshBasicMaterial({ color: 0x141838 })); deck.position.copy(lado(p, 0, ALT)); deck.rotation.y = -p.h; deck.scale.set(larg, 1.1, 4); cena.add(deck);
     [[-1.95, COR.c], [1.95, COR.m]].forEach(([z, cor]) => {
@@ -479,7 +500,7 @@
   let aneis = null;
   if (tunTr) {
     const lista = [];
-    for (let d = tunTr.ini + 10; d < tunTr.fim - 10; d += 7) lista.push(em(d));
+    for (let d = tunTr.ini + 10; d < Math.min(tunTr.fim - 10, PARADA_1 + INTERVALO * 7 - 4); d += 7) lista.push(em(d));
     aneis = new THREE.InstancedMesh(new THREE.TorusGeometry(12.5, 0.16, 4, 4), new THREE.MeshBasicMaterial({ color: 0xffffff }), lista.length);
     const cores = [COR.c, COR.r, COR.m];
     lista.forEach((p, k) => {
@@ -518,8 +539,7 @@
     /* ---------- o destino: a rodovia termina numa praça em frente ao prédio "Seu site no ar" ---------- */
     const fimP = A[A.length - 1], hF = fimP.h;
     const aqui = (dist, off = 0, alt = 0) => new THREE.Vector3(fimP.x + Math.sin(hF) * dist + Math.cos(hF) * off, fimP.y + alt, fimP.z - Math.cos(hF) * dist + Math.sin(hF) * off);
-    /* para a uma distância em que o prédio aparece inteiro, do letreiro ao telão */
-    chegTr.quadro = { d: TOTAL + 48, topo: 55, larg: 48, ponto: aqui(48) };
+    chegTr.ponto = aqui(chegTr.marco - TOTAL);
     const virado = anguloFrente(hF);
     const semNevoa = (m) => { m.fog = false; return m; };
     /* praça circular com anéis neon */
@@ -734,34 +754,20 @@
   /* "anda e para": enquanto uma seção está na tela, a estrada fica parada num ponto de vista do cenário dela.
      A estrada só anda na passagem de uma seção para a próxima (quando a próxima entra na tela). */
   /* ---------- paradas ----------
-     Cada tópico tem um "quadro": o cenário que precisa caber na tela (ponto da estrada, altura do topo e largura).
-     A distância da parada sai da conta de enquadrar esse quadro na tela atual, seja monitor largo ou celular em pé. */
-  const FOV_VIAGEM = 62;
-  let fovParada = 44;
+     Ao carregar, ficam exatamente a INTERVALO uma da outra. Se a janela mudar de tamanho, só a distância de enquadrar se ajusta. */
   const paradas = [];
   const calcularParadas = () => {
-    const asp = window.innerWidth / window.innerHeight, emPe = asp < 1, rad = Math.PI / 180;
-    fovParada = emPe ? 56 : 44;
-    const tv = Math.tan((fovParada / 2) * rad), th = tv * asp;
     paradas.length = 0;
     if (window.HighwayFoco) window.HighwayFoco.etapas.forEach((e) => { e.parada = undefined; });
     TRECHOS.forEach((tr) => {
-      const q = tr.quadro; if (!q) return;
-      const larg = emPe && q.largEmPe ? q.largEmPe : q.larg;
-      const t = q.ponto || lado(em(q.d), 0);
-      let D = 18, meio = 0;
-      for (; D < 130; D += 0.5) {
-        const cam3 = lado(em(q.d - D), 2.6, 3.4);
-        const real = Math.hypot(t.x - cam3.x, t.z - cam3.z);
-        const cima = Math.atan2(t.y + q.topo - cam3.y, real), baixo = Math.atan2(t.y + 0.5 - cam3.y, real);
-        meio = (cima + baixo) / 2;
-        if ((cima - baixo) / 2 <= fovParada * rad * 0.5 * 0.76 && (larg / 2) / real <= th * (emPe ? 0.94 : 0.82)) break;
-      }
-      tr.parada = q.d - D;
+      if (!tr.cena) return;
+      const D = distQuadro(tr.cena), t = tr.ponto || lado(em(tr.marco), 0);
+      tr.parada = tr.marco - D;
+      const c = lado(em(tr.parada), 2.6, 3.4), real = Math.hypot(t.x - c.x, t.z - c.z);
+      const meio = (Math.atan2(t.y + tr.cena.topo - c.y, real) + Math.atan2(t.y + 0.5 - c.y, real)) / 2;
       paradas.push({ sel: tr.sel, d: tr.parada, alvo: t, incl: Math.tan(meio), dist: D });
     });
-    const fim = TRECHOS[TRECHOS.length - 1], cheg = TRECHOS.find((t) => t.sel === "#contato");
-    fim.parada = cheg.parada;
+    TRECHOS[12].parada = TRECHOS[11].parada;
   };
   const medirAncoras = () => {
     calcularParadas();

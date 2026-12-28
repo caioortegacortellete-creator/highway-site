@@ -54,7 +54,7 @@
   const foco = (() => {
     const ENTRA = 0.7, SAI = 0.38;      // segundos para surgir e para sumir
     const ESPERA = fino ? 1500 : 1000;                // no máximo quanto o tópico aguarda a estrada chegar (ms)
-    const etapas = animar ? $$(".etapa").map((el) => ({ el, sec: $("section", el), topo: 0, alt: 0, vis: 0, frente: false, chave: "" })) : [];
+    const etapas = animar ? $$(".etapa").map((el) => ({ el, sec: el.firstElementChild, topo: 0, alt: 0, vis: 0, frente: false, chave: "" })) : [];
     const N = etapas.length;
     let vh = window.innerHeight, fimHero = 0;
     if (!N) return { etapas, medir() {}, valor: () => 0, altura: () => vh, alvo: () => -1, topoDe: (el) => el.getBoundingClientRect().top + window.scrollY, abrir() {}, sincronizar() {} };
@@ -67,9 +67,59 @@
     window.addEventListener("wheel", () => { roda = performance.now(); }, { passive: true });
     window.addEventListener("touchstart", () => { dedo = true; }, { passive: true });
     ["touchend", "touchcancel"].forEach((t) => window.addEventListener(t, () => { dedo = false; paradoDesde = performance.now(); }, { passive: true }));
+    /* TRAVA: dentro do tópico a roda rola só o conteúdo dele. Na borda, é preciso empurrar FORCA pixels para sair,
+       o mesmo tanto em todos; se a pessoa para, o empurrão se desfaz. O aviso mostra para onde vai e quanto falta. */
+    const FORCA = 520;
+    let empurra = 0, sentido = 0, ultRoda = 0, calmo = false;
+    const aviso = $("#seguir"), avisoNome = $("#seguirNome");
+    const nomes = etapas.map((e) => { const k = $(".km", e.el), b = k && $("b", k); return b ? `${b.textContent.trim()} · ${k.textContent.replace(b.textContent, "").trim()}` : ""; });
+    const avisar = (p, para) => {
+      if (!aviso) return;
+      const nome = para < 0 ? "Início" : nomes[para];
+      const on = p > 0.02 && nome !== undefined;
+      aviso.classList.toggle("on", on);
+      if (on) { avisoNome.textContent = `${para < alvo ? "↑" : "↓"} ${nome}`; aviso.style.setProperty("--p", Math.min(1, p).toFixed(3)); }
+    };
+    const bordas = (i) => { const e = etapas[i], lo = Math.ceil(e.topo + 1); return [lo, i === N - 1 ? Infinity : Math.max(lo, Math.floor(e.topo + e.alt - vh - 1))]; };
+    /* devolve true quando a rolagem foi consumida pela trava */
+    const empurrar = (delta) => {
+      const agora = performance.now();
+      if (agora - ultRoda > 150 || (cheioEm && agora - cheioEm > 1300)) calmo = true;   // descarta o embalo de quem acabou de chegar
+      ultRoda = agora;
+      if (preso) return true;
+      if (alvo < 0 || !naZona()) return false;
+      if (aberta !== alvo || etapas[alvo].vis < 1) return agora - desde < 3500;
+      if (!calmo) return true;
+      const [lo, hi] = bordas(alvo), agoraY = lenis.targetScroll === undefined ? window.scrollY : lenis.targetScroll;
+      const dir = Math.sign(delta), borda = dir > 0 ? hi : lo;
+      if ((borda - agoraY) * dir > 3) {
+        empurra = 0;
+        if ((agoraY + delta - borda) * dir <= 0) return false;
+        lenis.scrollTo(borda, { duration: 0.5 }); return true;
+      }
+      if (dir !== sentido) { empurra = 0; sentido = dir; }
+      empurra += Math.min(140, Math.abs(delta));
+      if (empurra >= FORCA) { empurra = 0; levar(alvo, alvo + dir); }
+      return true;
+    };
+    if (lenis) {
+      window.addEventListener("wheel", (ev) => {
+        if (ev.ctrlKey || ocupado() || Math.abs(ev.deltaX) > Math.abs(ev.deltaY) || !ev.deltaY) return;
+        if (empurrar(ev.deltaY * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? vh : 1))) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+      }, { passive: false, capture: true });
+      const TECLAS = { ArrowDown: 130, ArrowUp: -130, PageDown: 520, PageUp: -520, " ": 520 };
+      window.addEventListener("keydown", (ev) => {
+        const d = TECLAS[ev.key];
+        if (!d || ev.ctrlKey || ev.altKey || ev.metaKey || ocupado() || ev.target.closest("input, textarea, select, button, a, summary, [role=slider], .cf, #pista")) return;
+        calmo = true; let resta = Math.abs(d), usou = false;
+        while (resta > 0) { const parte = Math.min(130, resta); if (empurrar(Math.sign(d) * (ev.shiftKey && ev.key === " " ? -1 : 1) * parte)) usou = true; else break; resta -= parte; }
+        if (usou) ev.preventDefault();
+      });
+    }
     const ocupado = () => viajando || raiz.matches(".menu-aberto, .visor-aberto");
     const soltar = () => { if (!preso) return; preso = 0; if (lenis && !ocupado()) lenis.start(); };
     const levar = (de, para) => {
+      if (para < 0) { lenis.scrollTo(Math.max(0, fimHero - vh * 0.12), { duration: 0.9, lock: true, force: true }); return; }
       const e = etapas[para]; if (!e) return;
       const destino = Math.ceil(de < para ? e.topo + 1 : e.topo + e.alt - vh - 1);
       preso = performance.now();
@@ -104,7 +154,7 @@
       const novo = localizar(y);
       if (novo !== alvo) {
         const de = alvo;
-        alvo = novo; desde = agora; aberta = -1;
+        alvo = novo; desde = agora; aberta = -1; calmo = false; empurra = 0;
         if (lenis && !preso && !ocupado() && agora - roda < 700 && alvo >= 0 && Math.abs(alvo - de) === 1) levar(de, alvo);
       }
       if (aberta === alvo && alvo >= 0 && etapas[alvo].vis === 1) { if (!cheioEm) cheioEm = agora; } else cheioEm = 0;
@@ -113,7 +163,7 @@
       if (alvo >= 0 && aberta !== alvo && naZona()) {
         const E = window.HighwayEstrada, est = E && E.estado ? E.estado() : null;
         const outroSaindo = etapas.some((e, i) => i !== alvo && e.vis > 0.02);
-        if (!outroSaindo && (!est || Math.abs(est.alvo - est.d) < 32 || agora - desde > ESPERA)) aberta = alvo;
+        if (!outroSaindo && (!est || Math.abs(est.alvo - est.d) < 32 || agora - desde > ESPERA)) { aberta = alvo; etapas[alvo].el.dispatchEvent(new CustomEvent("topico:abriu")); }
       }
       /* parou no meio da estrada: a página desliza sozinha até o tópico da vez */
       if (Math.abs(y - yAntes) > 0.5) { paradoDesde = agora; deslizou = false; }
@@ -124,6 +174,17 @@
         const destino = Math.ceil(zona < alvo ? e.topo + 1 : e.topo + e.alt - vh - 1);
         if (lenis) lenis.scrollTo(destino, { duration: 0.7 }); else window.scrollTo({ top: destino, behavior: "smooth" });
       }
+      /* aviso de saída: no mouse, o empurrão que se desfaz sozinho; no toque, a posição dentro do trecho firme */
+      if (lenis) {
+        if (empurra && agora - ultRoda > 420) empurra = Math.max(0, empurra - dt * 1100);
+        avisar(empurra / FORCA, alvo + sentido);
+      } else if (alvo >= 0 && alvo < N - 1 && aberta === alvo) {
+        const e = etapas[alvo], trecho = Math.max(1, e.alt - e.sec.offsetHeight), dentro = y - (e.topo + e.alt - vh - trecho);
+        avisar(clamp((dentro / trecho - 0.42) / 0.58, 0, 1), alvo + 1);
+        /* tópico de uma tela só: ao chegar, a posição vai para dentro do trecho firme, para um esbarrão para cima também não tirar daqui */
+        const meio = e.topo + trecho * 0.3;
+        if (!dedo && !deslizou && !ocupado() && e.sec.offsetHeight <= vh + 2 && y < meio - 6 && agora - paradoDesde > 180) { deslizou = true; window.scrollTo({ top: meio, behavior: "smooth" }); }
+      } else avisar(0, alvo + 1);
       valor = 0;
       etapas.forEach((e, i) => {
         const abre = aberta === i;
@@ -163,11 +224,11 @@
       alvo: () => alvo,
       sincronizar: () => { const n = localizar(window.scrollY); if (n !== alvo) { alvo = n; desde = performance.now(); aberta = -1; } },
       /* chegada pelo menu: a troca acontece por trás da cortina */
-      abrir: () => { if (alvo < 0) return; aberta = alvo; etapas.forEach((e, i) => { e.vis = i === alvo ? 1 : 0; }); },
+      abrir: () => { if (alvo < 0) return; aberta = alvo; etapas[alvo].el.dispatchEvent(new CustomEvent("topico:abriu")); etapas.forEach((e, i) => { e.vis = i === alvo ? 1 : 0; }); },
       topoDe: (el) => {
         const e = etapas.find((x) => x.el.contains(el));
         if (!e) return el.getBoundingClientRect().top + window.scrollY;
-        if (el === e.sec) return e.topo;
+        if (el === e.sec || el === $("section", e.sec)) return e.topo;
         const t = e.el.style.transform; e.el.style.transform = "";
         const r = el.getBoundingClientRect().top + window.scrollY; e.el.style.transform = t; return r;
       }
@@ -527,7 +588,11 @@
     mm.add("(min-width: 1081px)", () => {
       const cenas = $$(".cena");
       gsap.set(cenas, { opacity: 0.38, y: 26, "--prog": 0, "--aceso": 0 });
-      const tl = gsap.timeline({ scrollTrigger: { trigger: ".trilho-caminho", start: "top top", end: "bottom bottom", scrub: 0.6 } });
+      const tl = gsap.timeline({ paused: true });
+      /* acendem um a um quando o tópico abre, e ficam acesos */
+      const tocar = () => gsap.delayedCall(0.5, () => tl.play());
+      const etapaCam = $("#caminho").closest(".etapa");
+      etapaCam.addEventListener("topico:abriu", tocar);
       gsap.set(cenas[0], { opacity: 1, y: 0 });
       cenas.forEach((cena, k) => {
         tl.to(cena, { opacity: 1, y: 0, duration: 0.6 }, k === 0 ? ">-0.2" : ">")
@@ -539,7 +604,7 @@
         tl.to({}, { duration: 0.25 });
       });
       tl.to(cenas, { scale: 1.02, duration: 0.25, yoyo: true, repeat: 1, stagger: 0.05 });
-      return () => gsap.set(cenas, { clearProps: "all" });
+      return () => { etapaCam.removeEventListener("topico:abriu", tocar); gsap.set(cenas, { clearProps: "all" }); };
     });
     mm.add("(max-width: 1080px)", () => {
       $$(".cena").forEach((cena) => {
@@ -608,7 +673,7 @@
     const secao = $("#portfolio");
     const infoNv = $("#cfInfoNv"), infoNome = $("#cfInfoNome"), infoDesc = $("#cfInfoDesc"), nivelTxt = $("#cfNivelTxt"), carroCf = $("#cfCarro");
     const botoesNv = $$(".cf-nv");
-    let pos = 0, alvo = 0, atualIdx = -1, nivelAtual = 0, stCf = null;
+    let pos = 0, alvo = 0, atualIdx = -1, nivelAtual = 0, mexeu = false;
 
     const atualizarInfo = (k) => {
       const c = cards[k], nv = +c.dataset.nivel;
@@ -653,27 +718,28 @@
       });
     }
     const mover = (i) => { alvo = clamp(i, 0, N - 1); if (!temGSAP || reduz) { pos = alvo; desenhar(); } };
-    /* rolagem por site; o que sobra no fim do trilho (ver .trilho-portfolio) é o descanso no último */
-    const PASSO_CF = 170, fracao = () => (stCf ? Math.min(1, ((N - 1) * PASSO_CF) / Math.max(1, stCf.end - stCf.start)) : 1);
     const irCard = (i) => {
       i = clamp(i, 0, N - 1);
-      if (stCf) {
-        const y = stCf.start + i * PASSO_CF;
-        if (lenis) lenis.scrollTo(y, { duration: 1.1 }); else window.scrollTo({ top: y, behavior: "smooth" });
-      } else mover(i);
+      mexeu = true;
+      mover(i);
     };
     window.addEventListener("resize", desenhar);
 
     if (animar) {
-      const mm = gsap.matchMedia();
-      mm.add("(min-width: 901px)", () => {
-        stCf = ScrollTrigger.create({
-          trigger: ".trilho-portfolio", start: "top top", end: "bottom bottom",
-          snap: { snapTo: (v) => { const f = fracao(); return v >= f ? v : Math.round((v / f) * (N - 1)) / (N - 1) * f; }, duration: { min: 0.25, max: 0.7 }, delay: 0.12, ease: "power2.inOut" },
-          onUpdate: (s) => { alvo = Math.min(1, s.progress / fracao()) * (N - 1); }
-        });
-        return () => { stCf = null; };
-      });
+      /* os sites passam sozinhos, um de cada vez, até a pessoa mexer (setas, arrastar, níveis ou mouse em cima) */
+      const etapaPf = cf.closest(".etapa");
+      let vez = 1, sobre = false, desdeCard = 0;
+      cf.addEventListener("pointerenter", () => { sobre = true; });
+      cf.addEventListener("pointerleave", () => { sobre = false; });
+      cf.addEventListener("focusin", () => { mexeu = true; });
+      if (etapaPf) etapaPf.addEventListener("topico:abriu", () => { desdeCard = performance.now(); });
+      setInterval(() => {
+        if (mexeu || sobre || visorAberto || document.hidden || !foco.etapas.length || foco.alvo() !== foco.etapas.findIndex((x) => x.el === etapaPf) || foco.valor() < 1) return;
+        if (performance.now() - desdeCard < 2400) return;
+        desdeCard = performance.now();
+        let i = Math.round(alvo) + vez; if (i > N - 1 || i < 0) { vez = -vez; i = Math.round(alvo) + vez; }
+        mover(i);
+      }, 200);
       entrar(".portfolio .cab > *, .cf-niveis", { y: 30, opacity: 0, stagger: 0.08, duration: 0.8, scrollTrigger: { trigger: ".portfolio", start: "top 75%" } });
       entrar(".cf, .cf-rodape", { y: 60, opacity: 0, stagger: 0.12, duration: 1, scrollTrigger: { trigger: ".portfolio", start: "top 70%" } });
     }
@@ -684,9 +750,10 @@
 
     /* arrastar para os lados (celular e quando não está preso à rolagem) */
     let arrastando = false, arrastou = false, x0 = 0, y0 = 0, alvo0 = 0;
+    cf.addEventListener("dragstart", (e) => e.preventDefault());
     cf.addEventListener("pointerdown", (e) => {
-      if (stCf || e.button !== 0 || e.target.closest(".cf-seta")) return;
-      arrastando = true; arrastou = false; x0 = e.clientX; y0 = e.clientY; alvo0 = alvo;
+      if (e.button !== 0 || e.target.closest(".cf-seta")) return;
+      arrastando = true; arrastou = false; mexeu = true; x0 = e.clientX; y0 = e.clientY; alvo0 = alvo;
     });
     window.addEventListener("pointermove", (e) => {
       if (!arrastando) return;
@@ -747,7 +814,7 @@
         raiz.classList.remove("visor-aberto");
         fora.forEach((el) => { el.inert = false; });
         if (lenis) lenis.start();
-        if (stCf) irCard(vIdx); else mover(vIdx);
+        mover(vIdx);
         if (focoAntes && focoAntes.focus) focoAntes.focus({ preventScroll: true });
       };
       if (animar) gsap.to(visor, { opacity: 0, duration: 0.3, onComplete: fim }); else fim();
@@ -924,7 +991,12 @@
       lista.forEach((el, i) => el.classList.toggle("aceso", p >= i / (lista.length - 1) - 0.04));
     };
     if (animar) {
-      ScrollTrigger.create({ trigger: passos, start: "top 75%", end: "bottom 45%", scrub: true, onUpdate: (s) => acende(s.progress) });
+      const etapaPassos = foco.etapas.length ? passos.closest(".etapa") : null;
+      if (etapaPassos) {
+        /* o caminho acende sozinho, passo a passo, quando o tópico abre; depois fica aceso */
+        const luz = { p: 0 }; acende(0);
+        etapaPassos.addEventListener("topico:abriu", () => gsap.to(luz, { p: 1, duration: 2.6, delay: 0.5, ease: "none", overwrite: true, onUpdate: () => acende(luz.p) }), { once: true });
+      } else ScrollTrigger.create({ trigger: passos, start: "top 75%", end: "bottom 45%", scrub: true, onUpdate: (s) => acende(s.progress) });
       entrar(lista, { y: 40, opacity: 0, stagger: 0.12, duration: 0.8, scrollTrigger: { trigger: passos, start: "top 85%" } });
       entrar(".processo .cab > *", { y: 30, opacity: 0, stagger: 0.08, duration: 0.8, scrollTrigger: { trigger: ".processo", start: "top 75%" } });
     } else acende(1);
