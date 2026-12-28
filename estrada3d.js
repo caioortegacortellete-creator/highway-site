@@ -763,7 +763,7 @@
         const tr = TRECHOS.find((t) => t.sel !== "#hero" && e.el.querySelector(t.sel));
         if (!tr) return;
         const parada = Math.max(dAnt, tr.parada !== undefined ? tr.parada : tr.ini - (tr.sel === "#quiz" ? 2 : 22));
-        const chega = Math.max(sai + 1, e.topo - H * 0.56);
+        const chega = Math.max(sai + 1, e.topo - H * 0.3);
         ancoras.push({ s: sai, d: dAnt, fixo: true }, { s: chega, d: parada });
         dAnt = parada;
         sai = Math.max(chega + 1, e.topo + e.alt - H * 0.8);
@@ -796,7 +796,7 @@
   let impulso = 0, passT = 0, passS = 0, focoS = 0, focoCss = -1, conta = 0, aquecer = 12;
   const veuFoco = document.querySelector(".estrada-veu");
   let velCam = 0;
-  const VEL_MAX = 42;
+  const VEL_MAX = 42, MACIO = 1.15, ACEL_MAX = 60;
   let dCam = D_POUSO, dAntes = D_POUSO, vel = 0, mx = 0, my = 0, alvoMx = 0, alvoMy = 0, tempo = 0;
   window.addEventListener("pointermove", (e) => { alvoMx = e.clientX / window.innerWidth - 0.5; alvoMy = e.clientY / window.innerHeight - 0.5; }, { passive: true });
   const olhar = new THREE.Vector3();
@@ -903,13 +903,14 @@
     const alvo = dDaRolagem(window.scrollY);
     if (reduz) dCam = alvo;
     else {
-      /* limite de velocidade: a estrada nunca passa de VEL_MAX (unidades/s), acelera e freia suave.
-         Em saltos grandes (menu), o limite cresce para não demorar demais. */
+      /* a câmera segue o ponto da rolagem com amortecimento crítico: arranca e freia aos poucos,
+         sem passar do ponto nem dar ré. MACIO = segundos de freada; VEL_MAX segura o ritmo da viagem. */
       const falta = alvo - dCam, limite = VEL_MAX + Math.max(0, Math.abs(falta) - 110) * 0.6;
-      const desejada = clamp(falta * 1.6, -limite, limite);
-      velCam += (desejada - velCam) * Math.min(1, dt * 2.2);
+      const w = 2 / MACIO, puxa = clamp(falta, -limite * MACIO, limite * MACIO);
+      const acel = w * w * puxa - 2 * w * velCam;
+      velCam += clamp(acel, -ACEL_MAX, ACEL_MAX) * dt;
       dCam += velCam * dt;
-      if (Math.abs(falta) < 0.05 && Math.abs(velCam) < 0.2) { dCam = alvo; velCam = 0; }
+      if (Math.abs(falta) < 0.02 && Math.abs(velCam) < 0.05) { dCam = alvo; velCam = 0; }
     }
     vel = (dCam - dAntes) / Math.max(dt, 0.001); dAntes = dCam;
     mx += (alvoMx - mx) * 0.04; my += (alvoMy - my) * 0.04;
@@ -927,9 +928,9 @@
     }
     if (pino) { pino.position.y = pinoBaseY; }
     const fAlvo = window.HighwayFoco ? window.HighwayFoco.valor() : 0;
-    focoS += (fAlvo - focoS) * Math.min(1, dt * 7);
+    focoS += (fAlvo - focoS) * Math.min(1, dt * 3.4);
     if (Math.abs(fAlvo - focoS) < 0.004) focoS = fAlvo;
-    const fc = Math.round(focoS * 50) / 50;
+    const fc = Math.round(focoS * 100) / 100;
     if (fc !== focoCss) {
       focoCss = fc;
       cv.style.filter = fc ? `blur(${(fc * (leve ? 8 : 13)).toFixed(1)}px) saturate(${(1 - fc * 0.5).toFixed(2)}) brightness(${(1 - fc * 0.5).toFixed(2)})` : "";
@@ -940,7 +941,7 @@
     if (aquecer > 0 && !fc) cv.style.filter = --aquecer ? "blur(3px) saturate(.9) brightness(.9)" : "";
     posicionar();
     /* desfocada, a estrada não precisa de todos os quadros */
-    if (focoS === 1 && ++conta % 2) return;
+    if (focoS === 1 && Math.abs(vel) < 0.5 && ++conta % 2) return;
     renderer.render(cena, cam);
   };
   if (window.gsap) window.gsap.ticker.add(quadro);

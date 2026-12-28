@@ -49,7 +49,7 @@
      desfoca e o tópico surge no lugar dela, parado na tela. Ao continuar, o tópico passa pela câmera e a estrada volta. */
   const foco = (() => {
     const etapas = animar && raiz.classList.contains("js") && window.THREE ? $$(".etapa").map((el) => ({ el, ultima: el.classList.contains("ultima"), topo: 0, alt: 0, ativo: null })) : [];
-    let vh = window.innerHeight, valor = 0, porta = 0, cheioDesde = 0;
+    let vh = window.innerHeight, valor = 0, porta = 0, cheioDesde = 0, antes = performance.now();
     if (!etapas.length) return { etapas, medir() {}, valor: () => 0, altura: () => vh, topoDe: (el) => el.getBoundingClientRect().top + window.scrollY, abrir() {} };
     raiz.classList.add("com-foco");
     const passo = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -60,13 +60,13 @@
       etapas.forEach((e) => { const r = e.el.getBoundingClientRect(); e.topo = r.top + window.scrollY; e.alt = r.height; });
     };
     const aplicar = () => {
-      const y = window.scrollY, agora = performance.now();
+      const y = window.scrollY, agora = performance.now(), dt = Math.min(0.05, (agora - antes) / 1000); antes = agora;
       let maior = 0;
       etapas.forEach((e) => {
         const T = e.topo - y, B = T + e.alt;
         let op = 1, ty = 0, esc = 1, oy = 0;
         if (T >= vh || (!e.ultima && B <= 0)) op = 0; /* fora de cena */
-        else if (T > 0) { const k = passo(0.48, 0.94, 1 - T / vh); op = k; ty = -T; esc = 0.84 + 0.16 * k; oy = vh * 0.46; }
+        else if (T > 0) { const k = passo(0.4, 0.98, 1 - T / vh); op = k; ty = -T; esc = 0.84 + 0.16 * k; oy = vh * 0.46; }
         else if (!e.ultima && B < vh) { const k = passo(0.02, 0.42, 1 - B / vh); op = 1 - k; ty = vh - B; esc = 1 + 0.16 * k; oy = e.alt - vh * 0.54; }
         maior = Math.max(maior, op);
         e.op = op; e.ty = ty; e.esc = esc; e.oy = oy;
@@ -79,12 +79,13 @@
       else {
         if (!cheioDesde) cheioDesde = agora;
         const E = window.HighwayEstrada, est = E && E.estado ? E.estado() : null;
-        const chegou = !est || Math.abs(est.alvo - est.d) < 9;
-        if (porta > 0 || chegou || agora - cheioDesde > 1300) porta = Math.min(1, porta + 0.045);
+        const chegou = !est || Math.abs(est.alvo - est.d) < 26;
+        if (porta > 0 || chegou || agora - cheioDesde > 1300) porta = Math.min(1, porta + dt / 1.1); /* 1,1 s para o tópico surgir */
       }
-      valor = maior * porta;
+      const abre = porta * porta * (3 - 2 * porta);
+      valor = maior * abre;
       etapas.forEach((e) => {
-        const op = e.op * porta;
+        const op = e.op * abre;
         const chave = op.toFixed(3) + "|" + e.ty.toFixed(1) + e.camada;
         if (chave === e.ativo) return;
         e.ativo = chave;
