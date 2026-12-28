@@ -1317,10 +1317,13 @@ h1 em, h2 em, .hist-legenda em, .quiz-resultado h3 em { font-family: var(--f-des
    ========================================================= */
 .so-estrada { display: none; }
 .com-foco.com-3d .so-estrada { display: block; height: 40vh; pointer-events: none; }
-.com-foco .etapa { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
-.com-foco .etapa.presa { display: block; }
+.com-foco .etapa > section { min-height: 100vh; align-content: center; }
+/* o tópico fica firme na tela por um trecho antes de sair */
+.com-foco .etapa:not(.presa, .ultima) > section { position: sticky; }
+.com-foco .etapa:not(.presa, .ultima)::after { content: ""; display: block; height: 45vh; }
+.com-foco .etapa.presa > .nichos { min-height: 0; }
 .com-foco .etapa.presa > section:first-child, .com-foco .etapa.presa > .pin-spacer > section { min-height: 100vh; }
-@media (max-width: 900px) { .com-foco.com-3d .so-estrada { height: 25vh; } }
+@media (max-width: 900px) { .com-foco.com-3d .so-estrada { height: 25vh; } .com-foco .etapa:not(.presa, .ultima)::after { height: 30vh; } }
 .com-foco .estrada-veu::after { content: ""; position: absolute; inset: 0; background: #070916; opacity: calc(var(--foco, 0) * .5); }
 /* nos tópicos, os mesmos neons em versão mais calma; a cor forte fica para a estrada */
 .com-foco .etapa {
@@ -1333,3 +1336,10 @@ h1 em, h2 em, .hist-legenda em, .quiz-resultado h3 em { font-family: var(--f-des
 main { overflow-x: clip; }
 /* com a estrada já desfocada, o vidro de cada cartão seria um segundo desfoque: pesa e não aparece */
 .com-foco .etapa * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+@media (max-width: 900px) {
+  /* no celular o portfólio não prende na rolagem: ganha o mesmo descanso dos outros */
+  .com-foco .etapa > #portfolio { position: sticky; }
+  .com-foco .etapa.presa:has(> #portfolio)::after { content: ""; display: block; height: 30vh; }
+}
+/* a página não se reposiciona sozinha quando uma pergunta abre */
+.com-foco, .com-foco body { overflow-anchor: none; }

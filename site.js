@@ -57,6 +57,8 @@
     const medir = () => {
       limpar();
       vh = window.innerHeight;
+      /* descanso: o tópico fica preso na tela (sticky) por um trecho de rolagem antes de sair */
+      etapas.forEach((e) => { const sec = $("section", e.el); if (getComputedStyle(sec).position !== "sticky") return; sec.style.top = Math.min(0, vh - sec.offsetHeight) + "px"; });
       etapas.forEach((e) => { const r = e.el.getBoundingClientRect(); e.topo = r.top + window.scrollY; e.alt = r.height; });
     };
     const aplicar = () => {
@@ -101,6 +103,15 @@
     ScrollTrigger.addEventListener("refresh", () => { medir(); aplicar(); });
     gsap.ticker.add(aplicar);
     medir();
+    /* abrir uma pergunta ou a comparação muda a altura do tópico: refaz as paradas */
+    if (window.ResizeObserver) {
+      let espera = null;
+      const obs = new ResizeObserver((lista) => {
+        const mudou = lista.some((r) => { const h = r.target.offsetHeight, antesH = r.target._alt; r.target._alt = h; return antesH !== undefined && Math.abs(h - antesH) > 2; });
+        if (mudou) { clearTimeout(espera); espera = setTimeout(() => ScrollTrigger.refresh(), 160); }
+      });
+      etapas.forEach((e) => { if (!e.el.matches(".presa")) obs.observe($("section", e.el)); });
+    }
     return {
       etapas, medir, valor: () => valor, altura: () => vh,
       abrir: () => { porta = 1; },
@@ -594,10 +605,12 @@
       });
     }
     const mover = (i) => { alvo = clamp(i, 0, N - 1); if (!temGSAP || reduz) { pos = alvo; desenhar(); } };
+    /* depois do último site, um trecho de descanso antes de sair do portfólio */
+    const cauda = () => Math.round(window.innerHeight * 0.4), fracao = () => ((N - 1) * 330) / ((N - 1) * 330 + cauda());
     const irCard = (i) => {
       i = clamp(i, 0, N - 1);
       if (stCf) {
-        const y = stCf.start + (stCf.end - stCf.start) * (i / (N - 1));
+        const y = stCf.start + i * 330;
         if (lenis) lenis.scrollTo(y, { duration: 1.1 }); else window.scrollTo({ top: y, behavior: "smooth" });
       } else mover(i);
     };
@@ -607,9 +620,9 @@
       const mm = gsap.matchMedia();
       mm.add("(min-width: 901px)", () => {
         stCf = ScrollTrigger.create({
-          trigger: ".portfolio", start: "top top", end: () => "+=" + (N - 1) * 330, pin: true,
-          snap: { snapTo: 1 / (N - 1), duration: { min: 0.25, max: 0.7 }, delay: 0.12, ease: "power2.inOut" },
-          onUpdate: (s) => { alvo = s.progress * (N - 1); }
+          trigger: ".portfolio", start: "top top", end: () => "+=" + ((N - 1) * 330 + cauda()), pin: true,
+          snap: { snapTo: (v) => { const f = fracao(); return v >= f ? v : Math.round((v / f) * (N - 1)) / (N - 1) * f; }, duration: { min: 0.25, max: 0.7 }, delay: 0.12, ease: "power2.inOut" },
+          onUpdate: (s) => { alvo = Math.min(1, s.progress / fracao()) * (N - 1); }
         });
         return () => { stCf = null; };
       });

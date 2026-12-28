@@ -71,38 +71,23 @@
   }));
 
   /* ---------- o traçado: um trecho por seção ---------- */
-  /* min/max: espaço mínimo que o cenário de cada trecho precisa (rampa, outdoors, pedágio, túnel...) */
+  /* L = comprimento do trecho, igual em qualquer tela. Cada um tem folga para a câmera parar antes do seu
+     cenário sem ficar embaixo (ou em cima) do cenário anterior. Onde ela para: ver "paradas". */
   const TRECHOS = [
     { sel: "#hero", L: 170, giro: 0, sobe: 0, tema: "cidade", fixo: true },
-    { sel: "#caminho", giro: -60, sobe: 0, tema: "curva", min: 50 },
-    { sel: ".nichos", giro: 0, sobe: 0, tema: "portico", min: 24 },
-    { sel: "#portfolio", giro: 0, sobe: 0, tema: "outdoors", min: 100 },
-    { sel: "#pista", giro: 45, sobe: 18, tema: "rampa", min: 64 },
-    { sel: "#planos", giro: 0, sobe: 0, tema: "pedagio", min: 50 },
-    { sel: "#quiz", giro: -70, sobe: 0, tema: "elevado", min: 64 },
-    { sel: "#como-funciona", giro: 0, sobe: -18, tema: "descida", min: 64 },
-    { sel: ".porque", giro: 35, sobe: 0, tema: "tunel", min: 50 },
-    { sel: "#equipe", giro: 0, sobe: 0, tema: "passarela", min: 70 },
-    { sel: "#duvidas", giro: 0, sobe: 0, tema: "praca", min: 60 },
-    { sel: "#contato", giro: 0, sobe: 0, tema: "chegada", min: 44 },
+    { sel: "#caminho", giro: -60, sobe: 0, tema: "curva", L: 56 },
+    { sel: ".nichos", giro: 0, sobe: 0, tema: "portico", L: 60 },
+    { sel: "#portfolio", giro: 0, sobe: 0, tema: "outdoors", L: 100 },
+    { sel: "#pista", giro: 45, sobe: 18, tema: "rampa", L: 64 },
+    { sel: "#planos", giro: 0, sobe: 0, tema: "pedagio", L: 76 },
+    { sel: "#quiz", giro: -70, sobe: 0, tema: "elevado", L: 64 },
+    { sel: "#como-funciona", giro: 0, sobe: -18, tema: "descida", L: 64 },
+    { sel: ".porque", giro: 35, sobe: 0, tema: "tunel", L: 56 },
+    { sel: "#equipe", giro: 0, sobe: 0, tema: "passarela", L: 84 },
+    { sel: "#duvidas", giro: 0, sobe: 0, tema: "praca", L: 66 },
+    { sel: "#contato", giro: 0, sobe: 0, tema: "chegada", L: 44 },
     { sel: ".rodape", L: 120, giro: 0, sobe: 0, tema: "chegada", fixo: true }
   ];
-  /* comprimento de cada trecho = rolagem que a seção ocupa × RITMO (com o limite de velocidade da câmera,
-     a estrada acompanha a rolagem e cada cenário chega junto com a sua seção) */
-  const RITMO = 0.03;
-  {
-    try { if (window.ScrollTrigger) window.ScrollTrigger.refresh(); } catch (e) { /* segue com o layout atual */ }
-    const sy = window.scrollY, fimDoc = document.documentElement.scrollHeight;
-    const topo = (sel) => { const el = document.querySelector(sel); return el ? el.getBoundingClientRect().top + sy : null; };
-    const tops = TRECHOS.map((tr) => topo(tr.sel));
-    TRECHOS.forEach((tr, i) => {
-      if (tr.fixo) return;
-      let prox = null;
-      for (let k = i + 1; k < TRECHOS.length && prox === null; k++) prox = tops[k];
-      const span = tops[i] === null ? 0 : Math.max(0, (prox === null ? fimDoc : prox) - tops[i]);
-      tr.L = Math.round(clamp(span * RITMO, tr.min, 110) / 2) * 2;
-    });
-  }
   const PASSO = 2;
   const A = [];
   {
@@ -289,9 +274,10 @@
     g.strokeStyle = cor; g.lineWidth = 6; g.shadowColor = cor; g.shadowBlur = 18; g.strokeRect(8, 8, w - 16, h - 16); g.shadowBlur = 0;
     g.fillStyle = cor; g.font = "500 30px 'JetBrains Mono', monospace"; g.fillText(km, 44, 74);
     g.fillStyle = "#eef1ff"; g.font = "700 74px 'Plus Jakarta Sans', sans-serif"; g.shadowColor = "rgba(238,241,255,.5)"; g.shadowBlur = 10;
-    let t = titulo; while (g.measureText(t).width > w - 90 && t.length > 4) t = t.slice(0, -2);
-    g.fillText(t === titulo ? t : t + "…", 44, 176); g.shadowBlur = 0;
-    g.fillStyle = cor; g.fillRect(w - 150, h - 64, 100, 8);
+    /* título comprido diminui a letra em vez de ser cortado */
+    for (let tam = 74; g.measureText(titulo).width > w - 88 && tam > 40; tam -= 2) g.font = `700 ${tam}px 'Plus Jakarta Sans', sans-serif`;
+    g.fillText(titulo, 44, 170); g.shadowBlur = 0;
+    g.fillStyle = cor; g.fillRect(w - 150, h - 46, 100, 8);
   };
   const portico = (d, km, titulo, cor) => {
     const p = em(d);
@@ -314,6 +300,7 @@
   TRECHOS.forEach((tr, i) => {
     if (i === 0 || tr.sel === ".rodape" || ["pedagio", "praca", "passarela", "chegada"].includes(tr.tema)) return;
     const [km, titulo] = tr.sel === ".nichos" ? ["PÓRTICO", "Sites sob medida"] : textoKm(tr.sel, ["", tr.tema]);
+    if (tr.sel !== ".nichos") tr.quadro = tr.tema === "outdoors" ? { d: tr.ini + 14, topo: 15.6, larg: 42, largEmPe: 20 } : { d: tr.ini + 6, topo: 15, larg: 20, largEmPe: 15 };
     portico(tr.ini + 6, km || "", titulo || "", coresPlaca[i % 3]);
   });
   const pintarPlacas = () => placas.forEach((pl) => { desenharPlaca(pl.c.getContext("2d"), 1024, 256, pl.km, pl.titulo, pl.cor); pl.t.needsUpdate = true; });
@@ -344,7 +331,7 @@
   const nichosTr = trechoDo("portico");
   let texLed = null;
   if (nichosTr) {
-    const p = em(nichosTr.ini + nichosTr.L * 0.6);
+    const p = em(nichosTr.ini + 14);
     const c = tela(2048, 128, (g, w, h) => {
       g.fillStyle = "#03040b"; g.fillRect(0, 0, w, h);
       g.font = "700 70px 'Plus Jakarta Sans', sans-serif"; g.textBaseline = "middle";
@@ -383,8 +370,8 @@
   /* pedágio dos planos: três cabines, uma para cada nível */
   const pedTr = trechoDo("pedagio");
   if (pedTr) {
-    const p = em(pedTr.ini + pedTr.L * 0.82);
-    pedTr.parada = pedTr.ini + pedTr.L * 0.82 - 24;
+    const p = em(pedTr.ini + pedTr.L * 0.5);
+    pedTr.quadro = { d: pedTr.ini + pedTr.L * 0.5, topo: 10.6, larg: LARG + 7 };
     const teto = new THREE.Mesh(caixa, matEscuro); teto.position.copy(lado(p, 0, 8)); teto.rotation.y = -p.h; teto.scale.set(LARG + 8, 0.9, 7); cena.add(teto);
     const pintarPedagio = (g, w, h) => {
       g.clearRect(0, 0, w, h); g.fillStyle = "#070920"; g.fillRect(0, 0, w, h);
@@ -411,7 +398,7 @@
   let cancelas = [], dPraca = 0;
   if (pracaTr) {
     dPraca = pracaTr.ini + pracaTr.L * 0.62;
-    pracaTr.parada = dPraca - 30;
+    pracaTr.quadro = { d: dPraca, topo: 11.2, larg: LARG + 11 };
     const p = em(dPraca);
     const largura = LARG + 10;
     const cobertura = new THREE.Mesh(caixa, new THREE.MeshBasicMaterial({ color: 0x10143a })); cobertura.position.copy(lado(p, 0, 7.4)); cobertura.rotation.y = -p.h; cobertura.scale.set(largura, 0.7, 6); cena.add(cobertura);
@@ -420,8 +407,8 @@
       g.clearRect(0, 0, w, h); g.fillStyle = "#070920"; g.fillRect(0, 0, w, h);
       g.strokeStyle = "#ffb84d"; g.lineWidth = 6; g.shadowColor = "#ffb84d"; g.shadowBlur = 20; g.strokeRect(10, 10, w - 20, h - 20); g.shadowBlur = 0;
       g.fillStyle = "#ffb84d"; g.font = "800 120px 'Archivo', 'Arial Black', sans-serif"; g.textBaseline = "middle"; g.fillText("PEDÁGIO", 60, h / 2 + 6);
-      g.fillStyle = "#eef1ff"; g.font = "600 70px 'Plus Jakarta Sans', sans-serif"; g.fillText("das perguntas", 830, h / 2 + 6);
-      ["?", "?", "?", "?"].forEach((t, k) => { const x = 1300 + k * 175; g.strokeStyle = ["#29ecff", "#b350ff", "#ff3df2", "#3dffa2"][k]; g.lineWidth = 7; g.beginPath(); g.arc(x, h / 2, 62, 0, Math.PI * 2); g.stroke(); g.fillStyle = g.strokeStyle; g.font = "800 90px 'Plus Jakarta Sans', sans-serif"; g.textAlign = "center"; g.fillText(t, x, h / 2 + 8); g.textAlign = "left"; });
+      g.fillStyle = "#eef1ff"; g.font = "600 62px 'Plus Jakarta Sans', sans-serif"; g.fillText("das perguntas", 820, h / 2 + 6);
+      ["?", "?", "?", "?"].forEach((t, k) => { const x = 1390 + k * 165; g.strokeStyle = ["#29ecff", "#b350ff", "#ff3df2", "#3dffa2"][k]; g.lineWidth = 7; g.beginPath(); g.arc(x, h / 2, 62, 0, Math.PI * 2); g.stroke(); g.fillStyle = g.strokeStyle; g.font = "800 90px 'Plus Jakarta Sans', sans-serif"; g.textAlign = "center"; g.fillText(t, x, h / 2 + 8); g.textAlign = "left"; });
     };
     const c = tela(2048, 256, desenharPraca);
     const tPlaca = textura(c);
@@ -451,8 +438,8 @@
   /* passarela da equipe: uma ponte de pedestres sobre a rodovia com um telão para cada sócio */
   const passTr = trechoDo("passarela");
   if (passTr) {
-    const dP = passTr.ini + passTr.L * 0.6, p = em(dP);
-    passTr.parada = dP - 42;
+    const dP = passTr.ini + 62, p = em(dP);
+    passTr.quadro = { d: dP, topo: 20.4, larg: LARG + 8 };
     const ALT = 8.5, larg = LARG + 14, virado = anguloFrente(p.h);
     const deck = new THREE.Mesh(caixa, new THREE.MeshBasicMaterial({ color: 0x141838 })); deck.position.copy(lado(p, 0, ALT)); deck.rotation.y = -p.h; deck.scale.set(larg, 1.1, 4); cena.add(deck);
     [[-1.95, COR.c], [1.95, COR.m]].forEach(([z, cor]) => {
@@ -530,9 +517,9 @@
     pino.add(corpo, cabeca, miolo, halo);
     /* ---------- o destino: a rodovia termina numa praça em frente ao prédio "Seu site no ar" ---------- */
     const fimP = A[A.length - 1], hF = fimP.h;
-    chegTr.parada = TOTAL - 16;
-    TRECHOS[TRECHOS.length - 1].parada = TOTAL - 16;
     const aqui = (dist, off = 0, alt = 0) => new THREE.Vector3(fimP.x + Math.sin(hF) * dist + Math.cos(hF) * off, fimP.y + alt, fimP.z - Math.cos(hF) * dist + Math.sin(hF) * off);
+    /* para a uma distância em que o prédio aparece inteiro, do letreiro ao telão */
+    chegTr.quadro = { d: TOTAL + 48, topo: 55, larg: 48, ponto: aqui(48) };
     const virado = anguloFrente(hF);
     const semNevoa = (m) => { m.fog = false; return m; };
     /* praça circular com anéis neon */
@@ -553,9 +540,9 @@
       g.fillStyle = "#ffffff"; g.font = "800 84px 'Plus Jakarta Sans', sans-serif"; g.fillText("DESTINO", 250, 130);
     });
     const tArco = textura(cArco);
-    [-1, 1].forEach((sl) => { const m = new THREE.Mesh(caixa, matEscuro); m.position.copy(aqui(-34, sl * (LARG / 2 + 2), 6)); m.rotation.y = -hF; m.scale.set(0.8, 12, 0.8); cena.add(m); });
+    [-1, 1].forEach((sl) => { const m = new THREE.Mesh(caixa, matEscuro); m.position.copy(aqui(-66, sl * (LARG / 2 + 2), 6)); m.rotation.y = -hF; m.scale.set(0.8, 12, 0.8); cena.add(m); });
     const arco = new THREE.Mesh(new THREE.PlaneGeometry(14, 2.75), semNevoa(new THREE.MeshBasicMaterial({ map: tArco, side: THREE.DoubleSide })));
-    arco.position.copy(aqui(-34, 0, 12.5)); arco.rotation.y = virado; cena.add(arco);
+    arco.position.copy(aqui(-66, 0, 12.5)); arco.rotation.y = virado; cena.add(arco);
     /* o prédio */
     const texTorreD = texJanelas.clone(); texTorreD.needsUpdate = true; texTorreD.wrapS = texTorreD.wrapT = THREE.RepeatWrapping; texTorreD.repeat.set(4, 8);
     const matPredio = semNevoa(new THREE.MeshBasicMaterial({ map: texTorreD, color: 0xd8c8ff }));
@@ -746,7 +733,37 @@
   let ancoras = [];
   /* "anda e para": enquanto uma seção está na tela, a estrada fica parada num ponto de vista do cenário dela.
      A estrada só anda na passagem de uma seção para a próxima (quando a próxima entra na tela). */
+  /* ---------- paradas ----------
+     Cada tópico tem um "quadro": o cenário que precisa caber na tela (ponto da estrada, altura do topo e largura).
+     A distância da parada sai da conta de enquadrar esse quadro na tela atual, seja monitor largo ou celular em pé. */
+  const FOV_VIAGEM = 62;
+  let fovParada = 44;
+  const paradas = [];
+  const calcularParadas = () => {
+    const asp = window.innerWidth / window.innerHeight, emPe = asp < 1, rad = Math.PI / 180;
+    fovParada = emPe ? 56 : 44;
+    const tv = Math.tan((fovParada / 2) * rad), th = tv * asp;
+    paradas.length = 0;
+    TRECHOS.forEach((tr) => {
+      const q = tr.quadro; if (!q) return;
+      const larg = emPe && q.largEmPe ? q.largEmPe : q.larg;
+      const t = q.ponto || lado(em(q.d), 0);
+      let D = 18, meio = 0;
+      for (; D < 130; D += 0.5) {
+        const cam3 = lado(em(q.d - D), 2.6, 3.4);
+        const real = Math.hypot(t.x - cam3.x, t.z - cam3.z);
+        const cima = Math.atan2(t.y + q.topo - cam3.y, real), baixo = Math.atan2(t.y + 0.5 - cam3.y, real);
+        meio = (cima + baixo) / 2;
+        if ((cima - baixo) / 2 <= fovParada * rad * 0.5 * 0.76 && (larg / 2) / real <= th * (emPe ? 0.94 : 0.82)) break;
+      }
+      tr.parada = q.d - D;
+      paradas.push({ sel: tr.sel, d: tr.parada, alvo: t, incl: Math.tan(meio), dist: D });
+    });
+    const fim = TRECHOS[TRECHOS.length - 1], cheg = TRECHOS.find((t) => t.sel === "#contato");
+    fim.parada = cheg.parada;
+  };
   const medirAncoras = () => {
+    calcularParadas();
     const sy = window.scrollY, vh = window.innerHeight;
     const maxS = Math.max(1, document.documentElement.scrollHeight - vh);
     const stP = window.ScrollTrigger ? window.ScrollTrigger.getAll().find((t) => t.pin && t.trigger && t.trigger.id === "hero") : null;
@@ -799,7 +816,7 @@
   const VEL_MAX = 42, MACIO = 1.15, ACEL_MAX = 60;
   let dCam = D_POUSO, dAntes = D_POUSO, vel = 0, mx = 0, my = 0, alvoMx = 0, alvoMy = 0, tempo = 0;
   window.addEventListener("pointermove", (e) => { alvoMx = e.clientX / window.innerWidth - 0.5; alvoMy = e.clientY / window.innerHeight - 0.5; }, { passive: true });
-  const olhar = new THREE.Vector3();
+  const olhar = new THREE.Vector3(), vMira = new THREE.Vector3();
   /* trajeto da passagem: espiral do heliponto até a pista (curvas Catmull-Rom) */
   let trajeto = null;
   const vTraj = new THREE.Vector3(), vOlhar = new THREE.Vector3();
@@ -850,6 +867,15 @@
     const pos = lado(p, 2.6, 3.4);
     olhar.copy(lado(f, 1.2, 1.9));
     let rolagem = clamp(-(f.h - atras.h) * 0.5, -0.06, 0.06);
+    /* perto da parada o olhar vai para o cenário dela; ao sair, volta para a pista */
+    let mira = 0;
+    for (const pa of paradas) {
+      const x = pa.d - dCam;
+      const w = x >= 0 ? suave(38, 1, x) : suave(-20, 0, x);
+      if (w <= mira) continue;
+      mira = w; vMira.copy(pa.alvo).sub(pos); vMira.y = 0; vMira.setLength(26); vMira.y = 26 * pa.incl; vMira.add(pos);
+    }
+    if (mira) { olhar.lerp(vMira, mira); rolagem *= 1 - mira; }
     /* topo e passagem: um só movimento contínuo. A câmera sai da beira do terraço, contorna o heliponto
        em espiral já se afastando do prédio e descendo, e entra na pista por trás, alinhada com a estrada. */
     const g = passS;
@@ -878,7 +904,7 @@
     cam.rotateZ(rolagem);
     ceu.position.set(pos.x, 0, pos.z);
     /* ao chegar, a câmera fecha no cenário: é a "entrada" no tópico */
-    const fov = 62 + clamp(Math.abs(vel) * 0.18, 0, 4) + impulso * 3 - focoS * 20;
+    const fov = FOV_VIAGEM + clamp(Math.abs(vel) * 0.18, 0, 4) + impulso * 3 - mira * (FOV_VIAGEM - fovParada);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * 0.12; cam.updateProjectionMatrix(); }
   };
 
@@ -908,7 +934,8 @@
       const falta = alvo - dCam, limite = VEL_MAX + Math.max(0, Math.abs(falta) - 110) * 0.6;
       const w = 2 / MACIO, puxa = clamp(falta, -limite * MACIO, limite * MACIO);
       const acel = w * w * puxa - 2 * w * velCam;
-      velCam += clamp(acel, -ACEL_MAX, ACEL_MAX) * dt;
+      /* só a arrancada tem teto; a freada é livre para nunca passar do ponto */
+      velCam += (acel * velCam < 0 ? acel : clamp(acel, -ACEL_MAX, ACEL_MAX)) * dt;
       dCam += velCam * dt;
       if (Math.abs(falta) < 0.02 && Math.abs(velCam) < 0.05) { dCam = alvo; velCam = 0; }
     }
@@ -947,5 +974,5 @@
   if (window.gsap) window.gsap.ticker.add(quadro);
   else { const loop = () => { quadro(); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
 
-  window.HighwayEstrada = { medirAncoras, trechos: TRECHOS, total: TOTAL, impulso: (v) => { impulso = clamp(v, 0, 1); }, estado: () => ({ d: dCam, v: vel, alvo: dDaRolagem(window.scrollY) }), saltar: () => { const a = dDaRolagem(window.scrollY); dCam = dAntes = a; velCam = 0; vel = 0; passS = passT; }, passagem: (v) => { passT = clamp(v, 0, 1); } };
+  window.HighwayEstrada = { medirAncoras, trechos: TRECHOS, paradas, total: TOTAL, impulso: (v) => { impulso = clamp(v, 0, 1); }, estado: () => ({ d: dCam, v: vel, alvo: dDaRolagem(window.scrollY) }), saltar: () => { const a = dDaRolagem(window.scrollY); dCam = dAntes = a; velCam = 0; vel = 0; passS = passT; }, passagem: (v) => { passT = clamp(v, 0, 1); } };
 })();
