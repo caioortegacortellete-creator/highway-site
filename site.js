@@ -56,14 +56,14 @@
     const ESPERA = fino ? 1500 : 1000;                // no máximo quanto o tópico aguarda a estrada chegar (ms)
     const etapas = animar ? $$(".etapa").map((el) => ({ el, sec: el.firstElementChild, topo: 0, alt: 0, vis: 0, frente: false, chave: "" })) : [];
     const N = etapas.length;
-    let vh = window.innerHeight, fimHero = 0;
+    let vh = window.innerHeight, fimHero = 0, iniHero = 0;
     if (!N) return { etapas, medir() {}, valor: () => 0, altura: () => vh, alvo: () => -1, topoDe: (el) => el.getBoundingClientRect().top + window.scrollY, abrir() {}, sincronizar() {} };
     raiz.classList.add("com-foco");
     let zona = -1, alvo = -1, desde = 0, aberta = -1, valor = 0, antes = performance.now();
     let yAntes = window.scrollY, paradoDesde = 0, deslizou = false;
     /* um giro na roda ao fim do tópico já leva ao próximo: a página vai até lá e segura até ele aparecer,
        para ninguém passar direto por um tópico sem ver */
-    let roda = -9999, dedo = false, preso = 0, cheioEm = 0;
+    let chegouEm = 0, roda = -9999, dedo = false, preso = 0, cheioEm = 0;
     window.addEventListener("wheel", () => { roda = performance.now(); }, { passive: true });
     window.addEventListener("touchstart", () => { dedo = true; }, { passive: true });
     ["touchend", "touchcancel"].forEach((t) => window.addEventListener(t, () => { dedo = false; paradoDesde = performance.now(); }, { passive: true }));
@@ -86,9 +86,14 @@
       const agora = performance.now();
       if (agora - ultRoda > 150 || (cheioEm && agora - cheioEm > 1300)) calmo = true;   // descarta o embalo de quem acabou de chegar
       ultRoda = agora;
-      if (preso) return true;
+      if (preso || voando) return true;
+      if (alvo <= 0 && window.scrollY < etapas[0].topo - vh * 0.12) {
+        if (delta < 0 && window.scrollY <= iniHero + 2) return false;
+        if (delta > 0 && window.scrollY + delta < iniHero - 2) return false;
+        voar(Math.sign(delta)); return true;
+      }
       if (alvo < 0 || !naZona()) return false;
-      if (aberta !== alvo || etapas[alvo].vis < 1) return agora - desde < 3500;
+      if (aberta !== alvo || etapas[alvo].vis < 1) return agora - desde < (alvo === N - 1 ? 7500 : 3500);
       if (!calmo) return true;
       const [lo, hi] = bordas(alvo), agoraY = lenis.targetScroll === undefined ? window.scrollY : lenis.targetScroll;
       const dir = Math.sign(delta), borda = dir > 0 ? hi : lo;
@@ -119,11 +124,27 @@
     const ocupado = () => viajando || raiz.matches(".menu-aberto, .visor-aberto");
     const soltar = () => { if (!preso) return; preso = 0; if (lenis && !ocupado()) lenis.start(); };
     const levar = (de, para) => {
-      if (para < 0) { lenis.scrollTo(Math.max(0, fimHero - vh * 0.12), { duration: 0.9, lock: true, force: true }); return; }
+      if (para < 0) { voar(-1); return; }
       const e = etapas[para]; if (!e) return;
       const destino = Math.ceil(de < para ? e.topo + 1 : e.topo + e.alt - vh - 1);
       preso = performance.now();
       lenis.scrollTo(destino, { duration: 0.9, lock: true, force: true, onComplete: () => { if (preso) lenis.stop(); } });
+    };
+    /* VOO DE ABERTURA: um giro na roda (ou um deslize) e a página vai sozinha do topo ao KM 02, ou de volta */
+    const VOO = 6.2, VOLTA = 4.2;
+    let voando = 0, sentidoVoo = 1, voo = null;
+    const pousou = () => {
+      voando = 0; voo = null; raiz.classList.remove("voando");
+      if (lenis) { if (alvo >= 0) { preso = performance.now(); lenis.stop(); } else if (!ocupado()) lenis.start(); }
+    };
+    const voar = (dir) => {
+      if (voando || ocupado()) return;
+      const de = window.scrollY, ate = dir > 0 ? Math.ceil(etapas[0].topo + 1) : iniHero, todo = Math.max(1, etapas[0].topo - iniHero);
+      const T = Math.max(1.2, (dir > 0 ? VOO : VOLTA) * Math.sqrt(Math.abs(ate - de) / todo));
+      voando = performance.now(); sentidoVoo = dir; raiz.classList.add("voando");
+      if (lenis) lenis.stop();
+      const o = { y: de };
+      voo = gsap.to(o, { y: ate, duration: T, ease: "sine.inOut", onUpdate: () => { if (lenis) lenis.scrollTo(o.y, { immediate: true, force: true }); else window.scrollTo(0, o.y); }, onComplete: pousou });
     };
     const macio = (t) => t * t * (3 - 2 * t);
     const limpar = () => etapas.forEach((e) => { e.el.style.transform = ""; e.chave = ""; });
@@ -133,7 +154,7 @@
       etapas.forEach((e) => { e.sec.style.top = Math.min(0, vh - e.sec.offsetHeight) + "px"; });
       etapas.forEach((e) => { const r = e.el.getBoundingClientRect(); e.topo = r.top + window.scrollY; e.alt = r.height; });
       const h = ScrollTrigger.getAll().find((t) => t.pin && t.trigger && t.trigger.id === "hero");
-      fimHero = h ? h.end : 0;
+      fimHero = h ? h.end : 0; iniHero = h ? Math.max(0, Math.ceil(h.start)) : 0;
     };
     /* zona = tópico cuja área está na tela; entre duas zonas, o alvo é sempre o próximo no sentido da rolagem */
     const localizar = (y) => {
@@ -151,24 +172,33 @@
     const naZona = () => zona === alvo;
     const aplicar = () => {
       const y = window.scrollY, agora = performance.now(), dt = Math.min(0.05, (agora - antes) / 1000); antes = agora;
+      const Ev = window.HighwayEstrada;
+      if (Ev && Ev.passagem) Ev.passagem((y - iniHero) / Math.max(1, etapas[0].topo - iniHero));
+      /* ficou no meio do voo (toque, teclado, barra de rolagem): completa sozinho no sentido em que ia */
+      if (Math.abs(y - yAntes) > 0.5 && !voando) sentidoVoo = y > yAntes ? 1 : -1;
+      if (!voando && !preso && !dedo && !ocupado() && y > iniHero + 6 && y < etapas[0].topo - vh * 0.12) voar(sentidoVoo);
       const novo = localizar(y);
       if (novo !== alvo) {
         const de = alvo;
         alvo = novo; desde = agora; aberta = -1; calmo = false; empurra = 0;
-        if (lenis && !preso && !ocupado() && agora - roda < 700 && alvo >= 0 && Math.abs(alvo - de) === 1) levar(de, alvo);
+        if (lenis && !preso && !voando && !ocupado() && agora - roda < 700 && alvo >= 0 && Math.abs(alvo - de) === 1) levar(de, alvo);
       }
       if (aberta === alvo && alvo >= 0 && etapas[alvo].vis === 1) { if (!cheioEm) cheioEm = agora; } else cheioEm = 0;
-      if (preso && ((cheioEm && agora - cheioEm > 300) || agora - preso > 3500)) soltar();
+      if (preso && ((cheioEm && agora - cheioEm > 300) || agora - preso > (alvo === N - 1 ? 7500 : 3500))) soltar();
       /* só abre com a pessoa na área do tópico e a estrada praticamente na parada */
       if (alvo >= 0 && aberta !== alvo && naZona()) {
         const E = window.HighwayEstrada, est = E && E.estado ? E.estado() : null;
         const outroSaindo = etapas.some((e, i) => i !== alvo && e.vis > 0.02);
-        if (!outroSaindo && (!est || Math.abs(est.alvo - est.d) < 32 || agora - desde > ESPERA)) { aberta = alvo; etapas[alvo].el.dispatchEvent(new CustomEvent("topico:abriu")); }
+        /* no destino, a estrada chega e o prédio aparece inteiro antes de o tópico abrir */
+        const ultimo = alvo === N - 1;
+        if (est && ultimo && Math.abs(est.alvo - est.d) > 6) chegouEm = 0; else if (!chegouEm) chegouEm = agora;
+        const perto = !est || (ultimo ? chegouEm && agora - chegouEm > 1100 : Math.abs(est.alvo - est.d) < 32 && est.voo < 0.03);
+        if (!outroSaindo && !(voando && est && est.voo > 0.03) && (perto || agora - desde > (ultimo ? 6500 : ESPERA))) { aberta = alvo; etapas[alvo].el.dispatchEvent(new CustomEvent("topico:abriu")); }
       }
       /* parou no meio da estrada: a página desliza sozinha até o tópico da vez */
       if (Math.abs(y - yAntes) > 0.5) { paradoDesde = agora; deslizou = false; }
       yAntes = y;
-      if (!deslizou && !preso && !dedo && alvo >= 0 && !naZona() && agora - paradoDesde > 180 && !ocupado() && y > fimHero) {
+      if (!deslizou && !preso && !voando && !dedo && alvo >= 0 && !naZona() && agora - paradoDesde > 180 && !ocupado() && y > fimHero) {
         deslizou = true;
         const e = etapas[alvo];
         const destino = Math.ceil(zona < alvo ? e.topo + 1 : e.topo + e.alt - vh - 1);
@@ -188,6 +218,12 @@
       valor = 0;
       etapas.forEach((e, i) => {
         const abre = aberta === i;
+        /* o próximo tópico já fica desenhado por trás, invisível: assim ele surge sem engasgar a estrada */
+        if (!abre && e.vis === 0 && i === (aberta === alvo ? alvo + 1 : alvo) + (alvo < 0 && aberta !== alvo ? 1 : 0) && agora > 1800 && !ocupado()) {
+          const T = Math.round(e.topo - y), ty = i > alvo || T > 0 ? -T : Math.max(0, vh - T - e.alt), ch = "p" + ty;
+          if (e.chave !== ch) { e.chave = ch; e.el.classList.add("fora"); e.el.style.opacity = "0.002"; e.el.style.transform = `translate3d(0, ${ty}px, 0)`; }
+          return;
+        }
         if (!abre && e.vis === 0) { if (e.chave !== "0") { e.chave = "0"; e.el.classList.add("fora"); e.el.style.opacity = "0"; e.el.style.transform = ""; } return; }
         if (abre) { e.vis = Math.min(1, e.vis + dt / ENTRA); e.frente = false; }
         else { if (e.vis === 1) e.frente = alvo > i; e.vis = Math.max(0, e.vis - dt / SAI); }
@@ -518,6 +554,17 @@
     }
   }
 
+  /* toca fn uma vez, por tempo e não por rolagem: quando o tópico já abriu e a peça está na tela */
+  const aoVer = (el, fn, parte = 0.3) => {
+    if (!el) return;
+    const et = foco.etapas.length ? el.closest(".etapa") : null;
+    let aberto = !et, visto = false, feito = false;
+    const tentar = () => { if (aberto && visto && !feito) { feito = true; obs.disconnect(); fn(); } };
+    const obs = new IntersectionObserver((l) => { visto = l[l.length - 1].isIntersecting; tentar(); }, { threshold: parte });
+    obs.observe(el);
+    if (et) et.addEventListener("topico:abriu", () => gsap.delayedCall(0.45, () => { aberto = true; tentar(); }), { once: true });
+  };
+
   /* inclinação suave da história e a avenida seguindo o mouse */
   if (animar && fino && hero) {
     const moldura = $(".hist-moldura");
@@ -536,6 +583,11 @@
     /* passagem do topo para a rodovia: o topo segura em tela cheia, o conteúdo sai,
        as faixas de velocidade aceleram, "PÉ NA ESTRADA" passa pela câmera e a rodovia assume */
     const veuP = $(".estrada-veu");
+    /* a primeira transparência do quadro 3D custa um engasgo: paga logo na abertura, com a página parada */
+    setTimeout(() => {
+      const hi = $(".historia"); if (!hi || window.scrollY > 4) return;
+      const o = hi.style.opacity; hi.style.opacity = "0.985"; setTimeout(() => { if (hi.style.opacity === "0.985") hi.style.opacity = o; }, 90);
+    }, 1300);
     const passagem = gsap.timeline({
       defaults: { ease: "none" },
       scrollTrigger: {
@@ -546,21 +598,18 @@
         onUpdate: (s) => {
           const p = s.progress;
           const E = window.HighwayEstrada;
-          if (E && E.passagem) E.passagem(p);
-          if (E && E.impulso) E.impulso(Math.sin(Math.PI * clamp((p - 0.74) / 0.26, 0, 1)));
+          if (E && E.passagem && !foco.etapas.length) E.passagem(p);
           if (veuP) veuP.style.setProperty("--veu", (0.12 + clamp((p - 0.78) / 0.22, 0, 1) * (foco.etapas.length ? -0.04 : 0.34)).toFixed(3));
         }
       }
     });
     passagem
-      .fromTo(".hero-txt", { y: 0, opacity: 1, filter: "blur(0px)" }, { y: -90, opacity: 0, filter: "blur(10px)", duration: 0.26, ease: "power1.inOut" }, 0)
-      .fromTo(".historia", { x: 0, opacity: 1, rotationY: 0, filter: "blur(0px)" }, { x: 160, opacity: 0, rotationY: -28, filter: "blur(8px)", duration: 0.26, ease: "power1.inOut" }, 0.02)
+      .fromTo(".hero-txt", { y: 0, opacity: 1 }, { y: -70, opacity: 0, duration: 0.24, ease: "power1.inOut" }, 0)
+      .fromTo(".historia", { x: 0, opacity: 1, rotationY: 0 }, { x: 120, opacity: 0, rotationY: -20, duration: 0.24, ease: "power1.inOut" }, 0.02)
       .fromTo(hero, { "--hero-veu": 1 }, { "--hero-veu": 0, duration: 0.3, ease: "power1.inOut" }, 0)
-      .fromTo(".hero-passagem", { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.04 }, 0.36)
-      .fromTo(".hp-frase", { scale: 0.3, opacity: 0, filter: "blur(14px)" }, { scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.16, ease: "power3.out" }, 0.38)
-      .to(".hp-frase", { scale: 4.2, opacity: 0, filter: "blur(8px)", duration: 0.16, ease: "power2.in" }, 0.6)
-      .fromTo(".hp-riscos", { scale: 0.9, opacity: 0, rotation: 0 }, { scale: 1.1, opacity: 0.35, rotation: 6, duration: 0.14, ease: "sine.inOut" }, 0.7)
-      .to(".hp-riscos", { scale: 1.2, opacity: 0, duration: 0.14, ease: "sine.inOut" }, 0.84)
+      .fromTo(".hero-passagem", { autoAlpha: 0.002 }, { autoAlpha: 1, duration: 0.04 }, 0.36)
+      .fromTo(".hp-frase", { y: 26, opacity: 0 }, { y: 0, opacity: 1, duration: 0.14, ease: "power2.out" }, 0.38)
+      .to(".hp-frase", { y: -26, opacity: 0, duration: 0.14, ease: "power2.in" }, 0.66)
       .to(".hero-passagem", { autoAlpha: 0, duration: 0.03 }, 0.97);
   }
 
@@ -608,10 +657,12 @@
     });
     mm.add("(max-width: 1080px)", () => {
       $$(".cena").forEach((cena) => {
-        entrar(cena, { y: 50, opacity: 0, duration: 0.8, scrollTrigger: { trigger: cena, start: "top 85%" } });
-        gsap.fromTo(cena, { "--aceso": 0 }, { "--aceso": 1, duration: 0.8, delay: 0.3, scrollTrigger: { trigger: cena, start: "top 70%" } });
         const baloes = $$(".balao", cena);
-        if (baloes.length) entrar(baloes, { y: 20, opacity: 0, stagger: 0.3, duration: 0.5, scrollTrigger: { trigger: cena, start: "top 70%" } });
+        gsap.set(cena, { "--aceso": 0 }); if (baloes.length) gsap.set(baloes, { y: 20, opacity: 0 });
+        aoVer(cena, () => {
+          gsap.to(cena, { "--aceso": 1, duration: 0.8 });
+          if (baloes.length) gsap.to(baloes, { y: 0, opacity: 1, stagger: 0.35, duration: 0.5, delay: 0.2 });
+        }, 0.45);
       });
     });
   }
@@ -1021,7 +1072,7 @@
     $$(".icone").forEach((svg) => {
       const tracos = $$("path, rect, circle", svg);
       tracos.forEach((t) => { const L = t.getTotalLength ? t.getTotalLength() : 120; t.style.strokeDasharray = L; t.style.strokeDashoffset = L; });
-      gsap.to(tracos, { strokeDashoffset: 0, duration: 1.4, stagger: 0.2, ease: "power2.inOut", scrollTrigger: { trigger: svg, start: "top 90%" } });
+      aoVer(svg, () => gsap.to(tracos, { strokeDashoffset: 0, duration: 1.4, stagger: 0.2, ease: "power2.inOut" }));
     });
   }
 
@@ -1053,9 +1104,11 @@
     entrar(".destino-txt > *:not(#pino)", { y: 40, opacity: 0, stagger: 0.1, duration: 0.9, delay: 0.2, scrollTrigger: { trigger: ".destino", start: "top 70%" } });
     entrar(".formulario", { x: 60, opacity: 0, duration: 1.1, scrollTrigger: { trigger: ".destino", start: "top 70%" } });
     entrar(".parada", { x: 40, opacity: 0, stagger: 0.12, duration: 0.8, delay: 0.3, scrollTrigger: { trigger: ".destino", start: "top 70%" } });
-    gsap.fromTo(".mapa .via-base, .mapa .ramo-base", { strokeDasharray: 600, strokeDashoffset: 600 }, { strokeDashoffset: 0, duration: 1.6, stagger: 0.15, ease: "power2.inOut", scrollTrigger: { trigger: ".destino", start: "top 70%" }, onComplete: function () { this.targets().forEach((t) => { t.style.strokeDasharray = "none"; }); } });
-    gsap.fromTo(".mapa .predio", { scale: 0, transformOrigin: "50% 100%" }, { scale: 1, duration: 0.6, stagger: 0.1, delay: 0.9, ease: "back.out(2)", scrollTrigger: { trigger: ".destino", start: "top 70%" } });
-    gsap.fromTo(".mapa-pino", { scale: 0, transformOrigin: "50% 100%" }, { scale: 0.65, duration: 0.6, stagger: 0.12, delay: 1.3, ease: "back.out(2.5)", scrollTrigger: { trigger: ".destino", start: "top 70%" } });
+    const mapaAnim = gsap.timeline({ paused: true });
+    mapaAnim.fromTo(".mapa .via-base, .mapa .ramo-base", { strokeDasharray: 600, strokeDashoffset: 600 }, { strokeDashoffset: 0, duration: 1.6, stagger: 0.15, ease: "power2.inOut", onComplete: function () { this.targets().forEach((t) => { t.style.strokeDasharray = "none"; }); } }, 0);
+    mapaAnim.fromTo(".mapa .predio", { scale: 0, transformOrigin: "50% 100%" }, { scale: 1, duration: 0.6, stagger: 0.1, delay: 0.9, ease: "back.out(2)" }, 0);
+    mapaAnim.fromTo(".mapa-pino", { scale: 0, transformOrigin: "50% 100%" }, { scale: 0.65, duration: 0.6, stagger: 0.12, delay: 1.3, ease: "back.out(2.5)" }, 0);
+    aoVer($(".mapa"), () => mapaAnim.play());
     const letras = $$(".marca-gigante tspan");
     gsap.set(letras, { strokeOpacity: 0.06 });
     gsap.timeline({ scrollTrigger: { trigger: ".rodape", start: "top 85%" } })

@@ -88,7 +88,7 @@
     { sel: ".porque", giro: 35, sobe: 0, tema: "tunel", antes: 6, cena: PLACA },
     { sel: "#equipe", giro: 0, sobe: 0, tema: "passarela", antes: 40, cena: { topo: 20.4, larg: 24 } },
     { sel: "#duvidas", giro: 0, sobe: 0, tema: "praca", antes: 30, cena: { topo: 11.2, larg: 27 } },
-    { sel: "#contato", giro: 0, sobe: 0, tema: "chegada", cena: { topo: 55, larg: 48 } },
+    { sel: "#contato", giro: 0, sobe: 0, tema: "chegada", cena: { topo: 70, larg: 58, largEmPe: 46 } },
     { sel: ".rodape", giro: 0, sobe: 0, tema: "chegada" }
   ];
   const FOV_VIAGEM = 62, PREDIO = 48;   // PREDIO = distância do fim da pista até a fachada do destino
@@ -239,27 +239,193 @@
   const geoLamp2 = geoLamp.clone();
   cena.add(new THREE.Points(geoLamp2, new THREE.PointsMaterial({ size: 1.1, map: texBrilho, color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
 
-  /* ---------- prédios ---------- */
-  const predios = [];
-  const densidade = leve ? 0.55 : 1;
+  /* ---------- cidade em volta ----------
+     Tudo parado e em lotes (uma chamada de desenho por tipo): horizonte com serra e skyline, lua, prédios em dois
+     volumes com coroa de neon, comércios com letreiro, palmeiras e ruas transversais iluminadas. */
+  const semNevoaM = (m) => { m.fog = false; return m; };
+  const FIM = A[A.length - 1];
+  const doFim = (dist, off = 0, alt = 0) => new THREE.Vector3(FIM.x + Math.sin(FIM.h) * dist + Math.cos(FIM.h) * off, FIM.y + alt, FIM.z - Math.cos(FIM.h) * dist + Math.sin(FIM.h) * off);
+  /* distância até o ponto mais próximo da pista: nada nasce em cima dela nas curvas */
+  const ateAPista = (x, z) => { let m = 1e9; for (let i = 0; i < A.length; i += 2) { const q = (A[i].x - x) ** 2 + (A[i].z - z) ** 2; if (q < m) m = q; } return Math.sqrt(m); };
+  const naPraca = (x, z) => { const c = doFim(30); return Math.hypot(x - c.x, z - c.z) < 92; };
+
+  /* horizonte: acompanha a câmera, então nunca chega mais perto */
+  const horizonte = new THREE.Group(); cena.add(horizonte);
+  {
+    const W = 4096, H = 512, BASE = 400;
+    const txt = textura(tela(leve ? W / 2 : W, leve ? H / 2 : H, (g, w, h) => {
+      g.scale(w / W, h / H);
+      const ceuG = g.createLinearGradient(0, 40, 0, BASE);
+      ceuG.addColorStop(0, "rgba(40,18,92,0)"); ceuG.addColorStop(0.6, "rgba(74,26,128,.30)"); ceuG.addColorStop(0.9, "rgba(150,44,160,.42)"); ceuG.addColorStop(1, "rgba(214,72,190,.5)");
+      g.fillStyle = ceuG; g.fillRect(0, 0, W, BASE);
+      /* serras: a soma de senos fecha a volta sem emenda */
+      const serra = (alt, amp, f, fase, cor, linha) => {
+        g.beginPath(); g.moveTo(0, H);
+        /* picos: ondas triangulares de frequências inteiras */
+        const tri = (v) => { const q = ((v % 1) + 1) % 1; return 1 - Math.abs(q * 2 - 1); };
+        for (let x = 0; x <= W; x += 6) {
+          const t = x / W;
+          g.lineTo(x, BASE - alt - amp * (0.52 * tri(t * f + fase) * (0.6 + 0.4 * tri(t * 3 + fase)) + 0.3 * tri(t * (f * 2 + 3) + fase * 2) + 0.18 * tri(t * (f * 6 + 1))));
+        }
+        g.lineTo(W, H); g.closePath(); g.fillStyle = cor; g.fill(); g.strokeStyle = linha; g.lineWidth = 2; g.stroke();
+      };
+      serra(20, 130, 9, 0.6, "#1b0f45", "rgba(179,80,255,.45)");
+      serra(6, 78, 14, 0.25, "#120b34", "rgba(41,236,255,.30)");
+      /* skyline ao longe */
+      for (let x = 0; x < W;) {
+        const l = 14 + Math.random() * 34, grupo = 0.5 + 0.5 * Math.sin((x / W) * Math.PI * 14), a = 14 + Math.random() * (26 + 82 * grupo);
+        g.fillStyle = "#0c0928"; g.fillRect(x, BASE - a, l, a + 6);
+        if (Math.random() < 0.2) g.fillRect(x + l / 2 - 1, BASE - a - 16, 2, 16);
+        for (let yy = BASE - a + 5; yy < BASE - 3; yy += 6) for (let xx = x + 3; xx < x + l - 3; xx += 5) if (Math.random() < 0.3) { g.fillStyle = Math.random() < 0.7 ? "rgba(255,190,110,.7)" : "rgba(90,220,255,.7)"; g.fillRect(xx, yy, 2, 2.4); }
+        x += l + (Math.random() < 0.3 ? 10 : 1);
+      }
+      g.fillStyle = "#0a0822"; g.fillRect(0, BASE, W, H - BASE);
+    }));
+    const raio = 960, alt = (2 * Math.PI * raio * H) / W;
+    const cil = new THREE.Mesh(new THREE.CylinderGeometry(raio, raio, alt, 64, 1, true), semNevoaM(new THREE.MeshBasicMaterial({ map: txt, transparent: true, side: THREE.BackSide, depthWrite: false })));
+    cil.position.y = alt / 2 - alt * (1 - BASE / H); cil.renderOrder = -10; horizonte.add(cil);
+    /* lua cheia no rumo do destino: a estrada termina em direção a ela */
+    const lua = new THREE.Mesh(new THREE.PlaneGeometry(330, 330), semNevoaM(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, depthWrite: false, map: textura(tela(512, 512, (g, w) => {
+      const h = g.createRadialGradient(256, 256, 120, 256, 256, 256); h.addColorStop(0, "rgba(255,110,214,.42)"); h.addColorStop(1, "rgba(179,80,255,0)"); g.fillStyle = h; g.fillRect(0, 0, w, w);
+      const l = g.createLinearGradient(0, 116, 0, 396); l.addColorStop(0, "#ffd7a1"); l.addColorStop(0.45, "#ff86b8"); l.addColorStop(1, "#a447e6");
+      g.fillStyle = l; g.beginPath(); g.arc(256, 256, 140, 0, Math.PI * 2); g.fill();
+      g.globalCompositeOperation = "destination-out"; for (let k = 0; k < 7; k++) g.fillRect(100, 268 + k * 19, 312, 2 + k * 1.7);
+    })) })));
+    lua.position.set(Math.sin(FIM.h) * 940, 175, -Math.cos(FIM.h) * 940); lua.rotation.y = anguloFrente(FIM.h); lua.renderOrder = -11; horizonte.add(lua);
+  }
+
+  const predios = [], coroas = [], quinas = [], topos = [];
+  const densidade = leve ? 0.6 : 1;
+  const erguer = (c, h, w, dp, alto, estilo) => {
+    if (ateAPista(c.x, c.z) < LARG / 2 + 5 + Math.hypot(w, dp) / 2 || naPraca(c.x, c.z)) return false;
+    predios.push({ c, h, w, dp, y0: 0, alto });
+    let t = alto, lw = w, ld = dp;
+    if (alto > 24 && estilo < 0.65) { const a2 = alto * rnd(0.22, 0.4); lw = w * 0.66; ld = dp * 0.66; predios.push({ c, h, w: lw, dp: ld, y0: alto, alto: a2 }); t += a2; }
+    if (estilo < 0.5) coroas.push({ c, h, w: w + 0.3, dp: dp + 0.3, y: alto });
+    if (t !== alto && estilo < 0.3) coroas.push({ c, h, w: lw + 0.3, dp: ld + 0.3, y: t });
+    if (estilo > 0.5 && estilo < 0.72) quinas.push({ c, h, w, dp, alto });
+    if (t > 34) topos.push([c.x, t + 5, c.z]);
+    return true;
+  };
   for (let d = 0; d < TOTAL; d += 5) {
     const p = em(d), tema = TRECHOS[p.i].tema;
     const cidade = tema === "cidade" || tema === "chegada";
-    const chance = (cidade ? 0.9 : tema === "outdoors" || tema === "estrada" ? 0.28 : 0.14) * densidade;
     [-1, 1].forEach((s) => {
-      if (Math.random() > chance) return;
-      const longe = cidade ? rnd(16, 46) : rnd(40, 110);
-      const alto = cidade ? rnd(10, tema === "chegada" ? 70 : 46) : rnd(8, 34);
-      predios.push({ c: lado(p, s * (LARG / 2 + longe)), h: p.h, w: rnd(6, 14), dp: rnd(6, 14), alto });
+      const teto = d < 175 ? (s > 0 ? 34 : 46) : 78;   // baixo onde o voo de abertura passa
+      if (Math.random() < (cidade ? 0.85 : 0.5) * densidade) erguer(lado(p, s * (LARG / 2 + rnd(cidade ? 17 : 26, 48))), p.h, rnd(7, 15), rnd(7, 15), rnd(9, cidade ? Math.min(teto, 44) : 26), Math.random());
+      if (Math.random() < 0.6 * densidade) erguer(lado(p, s * (LARG / 2 + rnd(60, 150))), p.h, rnd(12, 24), rnd(12, 24), rnd(22, teto), Math.random());
     });
   }
-  const iPredio = new THREE.InstancedMesh(caixa, new THREE.MeshBasicMaterial({ map: texJanelas }), predios.length);
+  const matPredios = new THREE.MeshBasicMaterial({ map: texJanelas });
+  const iPredio = new THREE.InstancedMesh(caixa, matPredios, predios.length);
   predios.forEach((b, k) => {
-    tmp.position.set(b.c.x, b.alto / 2 - 0.2, b.c.z); tmp.rotation.set(0, -b.h, 0); tmp.scale.set(b.w, b.alto, b.dp); tmp.updateMatrix();
+    tmp.position.set(b.c.x, b.y0 + b.alto / 2 - 0.2, b.c.z); tmp.rotation.set(0, -b.h, 0); tmp.scale.set(b.w, b.alto, b.dp); tmp.updateMatrix();
     iPredio.setMatrixAt(k, tmp.matrix);
-    iPredio.setColorAt(k, new THREE.Color().setHSL(0.68 + Math.random() * 0.12, 0.5, rnd(0.55, 0.95)));
+    iPredio.setColorAt(k, new THREE.Color().setHSL(0.6 + Math.random() * 0.24, 0.55, rnd(0.55, 0.95)));
   });
-  cena.add(iPredio);
+  iPredio.frustumCulled = false; cena.add(iPredio);
+  /* coroas e quinas de neon: contornam o topo e as arestas */
+  const coresNeon = [COR.c, COR.m, COR.r, COR.a].map((c) => new THREE.Color(c));
+  const barras = [];
+  const barra = (c, h, ox, oz, y, sx, sy, sz, cor) => barras.push({ x: c.x + Math.cos(h) * ox - Math.sin(h) * oz, z: c.z + Math.sin(h) * ox + Math.cos(h) * oz, y, h, sx, sy, sz, cor });
+  quinas.forEach((q, k) => {
+    const cor = coresNeon[(k + 1) % 3];
+    [[1, 1], [-1, 1], [1, -1], [-1, -1]].forEach(([a, b]) => barra(q.c, q.h, (a * q.w) / 2, (b * q.dp) / 2, q.alto / 2, 0.26, q.alto, 0.26, cor));
+  });
+
+  /* comércios de bairro: os clientes da Highway, com o nome aceso na fachada */
+  const LOJAS = [["CLÍNICA", "#29ecff"], ["ÓTICA", "#ff3df2"], ["CAFÉ", "#ffb84d"], ["BARBEARIA", "#b350ff"], ["ADVOCACIA", "#29ecff"], ["PET SHOP", "#3dffa2"], ["SALÃO", "#ff3df2"], ["DENTISTA", "#29ecff"], ["ACADEMIA", "#ffb84d"], ["PIZZARIA", "#ff3df2"]];
+  const pintarLojas = [];
+  const texLojas = LOJAS.map(([nome, cor]) => {
+    const c = tela(512, 128, () => {}), t = textura(c);
+    pintarLojas.push(() => {
+      const g = c.getContext("2d"); g.clearRect(0, 0, 512, 128); g.fillStyle = "rgba(8,9,30,.92)"; g.fillRect(0, 0, 512, 128);
+      g.strokeStyle = cor; g.lineWidth = 5; g.shadowColor = cor; g.shadowBlur = 16; g.strokeRect(9, 9, 494, 110);
+      g.font = "700 66px 'Plus Jakarta Sans', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = cor; g.fillText(nome, 256, 68); g.shadowBlur = 0; g.fillStyle = "rgba(255,255,255,.55)"; g.fillText(nome, 256, 68);
+      t.needsUpdate = true;
+    });
+    return t;
+  });
+  const vitrines = [];
+  {
+    let k = 0;
+    const blocos = [];
+    for (let d = 60; d < TOTAL - 60; d += leve ? 30 : 21) {
+      const p = em(d); if (p.y > 3 || ["outdoors", "tunel"].includes(TRECHOS[p.i].tema)) continue;
+      [-1, 1].forEach((s) => {
+        const c = lado(p, s * (LARG / 2 + 13.5)); if (ateAPista(c.x, c.z) < LARG / 2 + 11 || naPraca(c.x, c.z)) return;
+        blocos.push({ c, h: p.h, w: 9, dp: 13, alto: 6.4 });
+        const cor = new THREE.Color(LOJAS[k % 10][1]);
+        /* a fachada fica de lado para a pista; o letreiro sai em bandeira, de frente para quem chega */
+        const f = lado(p, s * (LARG / 2 + 8.9));
+        vitrines.push({ x: f.x, y: 2.1, z: f.z, h: p.h, s, cor });
+        coroas.push({ c, h: p.h, w: 9.2, dp: 13.2, y: 6.5, cor });
+        const placa = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 1.9), new THREE.MeshBasicMaterial({ map: texLojas[k % 10], transparent: true, side: THREE.DoubleSide }));
+        const q = lado(em(d - 6.7), s * (LARG / 2 + 13), 8); placa.position.copy(q); placa.rotation.y = anguloFrente(p.h, s, 0.22); cena.add(placa);
+        k++;
+      });
+    }
+    const iBloco = new THREE.InstancedMesh(caixa, new THREE.MeshBasicMaterial({ color: 0x14133a }), Math.max(1, blocos.length));
+    blocos.forEach((b, i) => { tmp.position.set(b.c.x, b.alto / 2, b.c.z); tmp.rotation.set(0, -b.h, 0); tmp.scale.set(b.w, b.alto, b.dp); tmp.updateMatrix(); iBloco.setMatrixAt(i, tmp.matrix); });
+    iBloco.frustumCulled = false; cena.add(iBloco);
+    const texVitrine = textura(tela(128, 48, (g) => { for (let i = 0; i < 4; i++) { const l = g.createLinearGradient(0, 4, 0, 44); l.addColorStop(0, "rgba(255,255,255,.95)"); l.addColorStop(1, "rgba(255,255,255,.35)"); g.fillStyle = l; g.fillRect(4 + i * 31, 4, 27, 40); } }));
+    const iVit = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: texVitrine, transparent: true, opacity: 0.5, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }), Math.max(1, vitrines.length));
+    vitrines.forEach((v, i) => { tmp.position.set(v.x, v.y, v.z); tmp.rotation.set(0, -v.h + Math.PI / 2, 0); tmp.scale.set(11.5, 3, 1); tmp.updateMatrix(); iVit.setMatrixAt(i, tmp.matrix); iVit.setColorAt(i, v.cor); });
+    iVit.frustumCulled = false; cena.add(iVit);
+    pintarLojas.forEach((f) => f());
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => pintarLojas.forEach((f) => f()));
+  }
+
+  /* palmeiras na beira da pista e na praça do destino */
+  {
+    const texPalma = textura(tela(256, 256, (g) => {
+      g.lineCap = "round";
+      for (let k = 0; k < 11; k++) {
+        const a = -Math.PI * 1.12 + (k / 10) * Math.PI * 1.24, r = 100 + (k % 3) * 9;
+        const x1 = 128 + Math.cos(a) * r, y1 = 112 + Math.sin(a) * r * 0.62 + 34, cx = 128 + Math.cos(a) * r * 0.55, cy = 112 + Math.sin(a) * r * 0.95 - 16;
+        for (let i = 0; i <= 26; i++) {
+          const t = i / 26, u = 1 - t, x = u * u * 128 + 2 * u * t * cx + t * t * x1, y = u * u * 118 + 2 * u * t * cy + t * t * y1, f = 20 * Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.12));
+          g.strokeStyle = `hsl(${172 + k * 11},52%,${17 + t * 21}%)`; g.lineWidth = 2;
+          g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 5 - 5, y + f); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 5 + 6, y + f * 0.86); g.stroke();
+        }
+      }
+    }));
+    const palmas = [];
+    for (let d = 20; d < TOTAL - 4; d += leve ? 20 : 12) {
+      const p = em(d); if (p.y > 3 || ["tunel", "outdoors", "passarela"].includes(TRECHOS[p.i].tema)) continue;
+      [-1, 1].forEach((s) => { const c = lado(p, s * (LARG / 2 + rnd(5, 6.4))); if (ateAPista(c.x, c.z) > LARG / 2 + 4) palmas.push({ c, a: rnd(7, 10.5), g: Math.random() * 3 }); });
+    }
+    for (let k = 0; k < 6; k++) [-1, 1].forEach((s) => palmas.push({ c: doFim(-4 + k * 8, s * 21), a: 10.5, g: k }));
+    const n = palmas.length;
+    const iTronco = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.13, 0.26, 1, 6), new THREE.MeshBasicMaterial({ color: 0x2a2150 }), n);
+    const iFolha = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: texPalma, transparent: true, alphaTest: 0.25, side: THREE.DoubleSide }), n * 2);
+    palmas.forEach((q, k) => {
+      tmp.rotation.set(0, q.g, 0); tmp.position.set(q.c.x, q.c.y + q.a / 2, q.c.z); tmp.scale.set(1, q.a, 1); tmp.updateMatrix(); iTronco.setMatrixAt(k, tmp.matrix);
+      [0, Math.PI / 2].forEach((r, j) => { tmp.rotation.set(0, q.g + r, 0); tmp.position.set(q.c.x, q.c.y + q.a - 0.35, q.c.z); tmp.scale.set(7, 7, 1); tmp.updateMatrix(); iFolha.setMatrixAt(k * 2 + j, tmp.matrix); });
+    });
+    iTronco.frustumCulled = iFolha.frustumCulled = false; cena.add(iTronco, iFolha);
+  }
+
+  /* ruas transversais: faixas de luz que saem da rodovia e somem na cidade */
+  {
+    const texRua = textura(tela(256, 32, (g) => {
+      const l = g.createLinearGradient(0, 0, 256, 0); l.addColorStop(0, "rgba(255,255,255,.0)"); l.addColorStop(0.08, "rgba(255,255,255,.4)"); l.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = l; g.fillRect(0, 13, 256, 6);
+      for (let x = 14; x < 250; x += 12) { const a = 1 - x / 256; g.fillStyle = `rgba(255,255,255,${a})`; g.beginPath(); g.arc(x, x % 24 ? 6 : 26, 2.6, 0, 7); g.fill(); }
+    }));
+    const ruas = [];
+    for (let d = 30; d < TOTAL - 90; d += 46) { const p = em(d); [-1, 1].forEach((s) => { const c = lado(p, s * 90), m = lado(p, s * 45); if (ateAPista(c.x, c.z) > 34 && ateAPista(m.x, m.z) > 26) ruas.push({ p, s }); }); }
+    const iRua = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: texRua, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), Math.max(1, ruas.length));
+    ruas.forEach((r, k) => { const c = lado(r.p, r.s * (LARG / 2 + 74)); tmp.position.set(c.x, 0.06, c.z); tmp.rotation.set(-Math.PI / 2, 0, -r.p.h + (r.s < 0 ? Math.PI : 0)); tmp.scale.set(142, 9, 1); tmp.updateMatrix(); iRua.setMatrixAt(k, tmp.matrix); iRua.setColorAt(k, coresNeon[k % 4]); });
+    iRua.frustumCulled = false; cena.add(iRua);
+  }
+  coroas.forEach((q, k) => {
+    const cor = q.cor || coresNeon[k % 3];
+    [[0, q.dp / 2, q.w, 0.22], [0, -q.dp / 2, q.w, 0.22], [q.w / 2, 0, 0.22, q.dp], [-q.w / 2, 0, 0.22, q.dp]].forEach(([ox, oz, sx, sz]) => barra(q.c, q.h, ox, oz, q.y, sx, 0.3, sz, cor));
+  });
+  const iBarra = new THREE.InstancedMesh(caixa, new THREE.MeshBasicMaterial({ color: 0xffffff }), Math.max(1, barras.length));
+  barras.forEach((q, k) => { tmp.position.set(q.x, q.y, q.z); tmp.rotation.set(0, -q.h, 0); tmp.scale.set(q.sx, q.sy, q.sz); tmp.updateMatrix(); iBarra.setMatrixAt(k, tmp.matrix); iBarra.setColorAt(k, q.cor); });
+  iBarra.frustumCulled = false; cena.add(iBarra);
 
   /* luzes da cidade no chão (aparecem de cima do elevado) e estrelas */
   const pontos = (n, fn, tam, op = 1) => {
@@ -277,6 +443,8 @@
     const c = paleta[(Math.random() * paleta.length) | 0];
     return [v.x, 0.2, v.z, c[0], c[1], c[2]];
   }, 1.6, 0.9);
+  /* luzes de alerta no alto dos prédios */
+  if (topos.length) pontos(topos.length, (k) => [...topos[k], 1, 0.16, 0.3], 3.2, 0.9);
   const ceu = pontos(500, () => {
     const a = Math.random() * Math.PI * 2, e = rnd(0.12, 1.2), r = 900;
     const b = rnd(0.5, 1);
@@ -527,6 +695,8 @@
 
   /* chegada: alfinete de destino e anel pulsando */
   const chegTr = trechoDo("chegada");
+  const luzesDestino = [], fogos = [];
+  let acesoDestino = 0, tFogos = -1;
   let pino = null, anel = null, pinoBaseY = 3, posAnel = null;
   if (chegTr) {
     const p = em(chegTr.ini + chegTr.L * 0.85);
@@ -559,47 +729,87 @@
       g.fillStyle = "#ff3df2"; g.font = "500 40px 'JetBrains Mono', monospace"; g.fillText("KM 11", 50, 112);
       g.fillStyle = "#ffffff"; g.font = "800 84px 'Plus Jakarta Sans', sans-serif"; g.fillText("DESTINO", 250, 130);
     });
-    const tArco = textura(cArco);
-    [-1, 1].forEach((sl) => { const m = new THREE.Mesh(caixa, matEscuro); m.position.copy(aqui(-66, sl * (LARG / 2 + 2), 6)); m.rotation.y = -hF; m.scale.set(0.8, 12, 0.8); cena.add(m); });
+    const tArco = textura(cArco), dArco = chegTr.marco - distQuadro(chegTr.cena) - TOTAL - 9;   // logo antes da parada: passa por cima na chegada
+    [-1, 1].forEach((sl) => { const m = new THREE.Mesh(caixa, matEscuro); m.position.copy(aqui(dArco, sl * (LARG / 2 + 2), 6)); m.rotation.y = -hF; m.scale.set(0.8, 12, 0.8); cena.add(m); });
     const arco = new THREE.Mesh(new THREE.PlaneGeometry(14, 2.75), semNevoa(new THREE.MeshBasicMaterial({ map: tArco, side: THREE.DoubleSide })));
-    arco.position.copy(aqui(-66, 0, 12.5)); arco.rotation.y = virado; cena.add(arco);
-    /* o prédio */
-    const texTorreD = texJanelas.clone(); texTorreD.needsUpdate = true; texTorreD.wrapS = texTorreD.wrapT = THREE.RepeatWrapping; texTorreD.repeat.set(4, 8);
-    const matPredio = semNevoa(new THREE.MeshBasicMaterial({ map: texTorreD, color: 0xd8c8ff }));
-    const base = new THREE.Mesh(caixa, matPredio); base.position.copy(aqui(58, 0, 9)); base.rotation.y = -hF; base.scale.set(64, 18, 26); cena.add(base);
-    const torre = new THREE.Mesh(caixa, matPredio); torre.position.copy(aqui(62, 0, 46)); torre.rotation.y = -hF; torre.scale.set(36, 58, 20); cena.add(torre);
-    const topo = new THREE.Mesh(caixa, semNevoa(new THREE.MeshBasicMaterial({ color: 0x151a42 }))); topo.position.copy(aqui(62, 0, 76.5)); topo.rotation.y = -hF; topo.scale.set(38, 3, 22); cena.add(topo);
-    [[0, 75, 38.4, 0.4, COR.c], [0, 18.3, 64.4, 0.4, COR.m]].forEach(([off, alt, larg, esp, cor]) => {
-      const f = new THREE.Mesh(caixa, semNevoa(new THREE.MeshBasicMaterial({ color: cor }))); f.position.copy(aqui(62 - (alt > 50 ? 11.1 : 7.1), off, alt)); f.rotation.y = -hF; f.scale.set(larg, esp, 0.3); cena.add(f);
-    });
+    arco.position.copy(aqui(dArco, 0, 12.5)); arco.rotation.y = virado; cena.add(arco);
+    /* a sede "Seu site no ar": torre em degraus sobre um embasamento de colunas de luz, asas laterais, arco de neon,
+       espelhos d'água e fachos no céu. Acende de baixo para cima quando a estrada chega e depois fica acesa. */
+    const bloco = (dist, off, y, w, h, dp, mat) => { const m = new THREE.Mesh(caixa, mat); m.position.copy(aqui(dist, off, y)); m.rotation.y = -hF; m.scale.set(w, h, dp); cena.add(m); return m; };
+    const plano = (dist, off, y, w, h, mat) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); m.position.copy(aqui(dist, off, y)); m.rotation.y = virado; cena.add(m); return m; };
+    /* cada luz tem uma ordem (altura) para acender */
+    const luz = (mat, ordem, cheio = mat.opacity) => { mat.transparent = true; mat.fog = false; luzesDestino.push({ mat, ordem, cheio }); return mat; };
+    const neon = (cor, ordem) => luz(new THREE.MeshBasicMaterial({ color: cor }), ordem, 1);
+    const fachada = (rx, ry, cor) => { const t = texJanelas.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); return semNevoa(new THREE.MeshBasicMaterial({ map: t, color: cor })); };
+    const matCorpo = fachada(4, 4, 0xcbbcff), matAlto = fachada(3, 1.4, 0xd8c8ff), matAsa = fachada(2, 3, 0x9d92e6), matBase = semNevoa(new THREE.MeshBasicMaterial({ color: 0x0e1034 }));
+    /* arco de neon atrás da torre */
+    [[37, 0.55, COR.m, 0.55, 0.95], [39.4, 0.22, COR.c, 0.6, 0.8]].forEach(([r, e, cor, ord, op]) => { const an = new THREE.Mesh(new THREE.TorusGeometry(r, e, 8, 96), luz(new THREE.MeshBasicMaterial({ color: cor }), ord, op)); an.position.copy(aqui(75, 0, 33)); an.rotation.y = virado; cena.add(an); });
+    plano(76, 0, 36, 120, 96, luz(aditivo(COR.r, 0.5, texBrilho), 0.5));
+    /* asas em degraus */
+    [[27, 13, 36], [40, 12, 25], [51.5, 10, 16]].forEach(([off, w, h], k) => [-1, 1].forEach((sl) => {
+      bloco(66 + k * 2, sl * off, h / 2, w, h, 16, matAsa);
+      bloco(58 + k * 2, sl * off, h + 0.2, w + 0.4, 0.4, 0.4, neon(sl < 0 ? COR.c : COR.m, 0.3 - k * 0.08));
+      [-1, 1].forEach((b) => bloco(57.9 + k * 2, sl * off + (b * w) / 2, h / 2, 0.24, h, 0.24, neon(sl < 0 ? COR.c : COR.m, 0.28 - k * 0.08)));
+    }));
+    /* torre */
+    bloco(63, 0, 28, 34, 36, 22, matCorpo); bloco(64, 0, 51, 25, 10, 17, matAlto); bloco(65, 0, 59.5, 15, 7, 12, matAlto);
+    [[34, 46, 51.9, COR.c, 0.6], [25, 56, 55.4, COR.r, 0.75], [15, 63, 58.9, COR.m, 0.88]].forEach(([w, y, z, cor, ord]) => bloco(z, 0, y, w + 0.6, 0.5, 0.5, neon(cor, ord)));
+    [[17, 28, 36, 51.9, COR.c, 0.4], [12.5, 51, 10, 55.4, COR.r, 0.7], [7.5, 59.5, 7, 58.9, COR.m, 0.82]].forEach(([x, y, h, z, cor, ord]) => [-1, 1].forEach((sl) => bloco(z, sl * x, y, 0.4, h, 0.4, neon(cor, ord))));
+    /* embasamento com colunas de luz e escadaria */
+    bloco(58, 0, 5.5, 62, 11, 26, matBase);
+    bloco(44.9, 0, 11.1, 62.6, 0.45, 0.4, neon(COR.m, 0.16));
+    for (let k = 0; k < 18; k++) { const x = -29.5 + k * (59 / 17); if (Math.abs(x) < 8) continue; bloco(44.9, x, 5.3, 0.5, 9.6, 0.3, luz(new THREE.MeshBasicMaterial({ color: k < 9 ? COR.c : COR.m }), 0.1, 0.8)); }
+    [0, 1, 2].forEach((k) => { bloco(41 + k * 1.3, 0, 0.35 + k * 0.45, 30 - k * 3, 0.5, 3, matBase); bloco(39.5 + k * 1.3, 0, 0.62 + k * 0.45, 30 - k * 3, 0.1, 0.12, neon(COR.r, 0.05)); });
+    /* portal de entrada */
+    const portal = textura(tela(256, 256, (g) => {
+      const l = g.createLinearGradient(0, 20, 0, 256); l.addColorStop(0, "#ff8df6"); l.addColorStop(0.6, "#ffe3fb"); l.addColorStop(1, "#ffffff");
+      g.fillStyle = l; g.beginPath(); g.moveTo(28, 256); g.lineTo(28, 120); g.arc(128, 120, 100, Math.PI, 0); g.lineTo(228, 256); g.fill();
+      g.fillStyle = "rgba(60,14,84,.55)"; [78, 126, 174].forEach((x) => g.fillRect(x, 20, 4, 236)); g.fillRect(28, 116, 200, 4);
+    }));
+    plano(44.6, 0, 5.4, 11, 9.6, luz(new THREE.MeshBasicMaterial({ map: portal }), 0.02, 0.92));
+    plano(44.3, 0, 5, 30, 22, luz(aditivo(COR.m, 0.5, texBrilho), 0.02));
     /* telão: um site no ar na fachada */
-    const telaoTex = new THREE.TextureLoader().load("imagens/prints/estetica-n3-topo.webp");
-    const telao = new THREE.Mesh(new THREE.PlaneGeometry(30, 18.75), semNevoa(new THREE.MeshBasicMaterial({ map: telaoTex })));
-    telao.position.copy(aqui(51.85, 0, 42)); telao.rotation.y = virado; cena.add(telao);
-    const moldura = new THREE.Mesh(new THREE.PlaneGeometry(31.6, 20.35), semNevoa(aditivo(COR.c, 0.9))); moldura.position.copy(aqui(51.9, 0, 42)); moldura.rotation.y = virado; cena.add(moldura);
-    const haloT = new THREE.Mesh(new THREE.PlaneGeometry(56, 40), semNevoa(aditivo(COR.r, 0.35, texBrilho))); haloT.position.copy(aqui(52, 0, 42)); haloT.rotation.y = virado; cena.add(haloT);
+    const telaoTex = new THREE.TextureLoader().load("imagens/prints/estetica-n3-topo.webp"); telaoTex.anisotropy = 4;
+    bloco(51.7, 0, 32.4, 29.6, 19, 0.5, neon(COR.c, 0.45));
+    plano(51.3, 0, 32.4, 28.4, 17.75, luz(new THREE.MeshBasicMaterial({ map: telaoTex }), 0.5, 1));
     /* letreiro SEU SITE NO AR */
     const cLet = tela(2048, 300, (g, w, h) => {
       g.clearRect(0, 0, w, h);
       g.font = "800 200px 'Plus Jakarta Sans', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-      const l = g.createLinearGradient(200, 0, w - 200, 0); l.addColorStop(0, "#29ecff"); l.addColorStop(0.5, "#b350ff"); l.addColorStop(1, "#ff3df2");
-      g.shadowColor = "#b350ff"; g.shadowBlur = 40; g.fillStyle = l; g.fillText("SEU SITE NO AR", w / 2, h / 2 + 10);
-      g.shadowBlur = 0; g.fillStyle = "rgba(255,255,255,.55)"; g.fillText("SEU SITE NO AR", w / 2, h / 2 + 10);
+      g.shadowColor = "#ff3df2"; g.shadowBlur = 36; g.fillStyle = "#ffd9fb"; g.fillText("SEU SITE NO AR", w / 2, h / 2 + 10); g.shadowBlur = 0; g.fillStyle = "#ffffff"; g.fillText("SEU SITE NO AR", w / 2, h / 2 + 10);
     });
     const tLet = textura(cLet);
-    const letreiroD = new THREE.Mesh(new THREE.PlaneGeometry(44, 6.45), semNevoa(new THREE.MeshBasicMaterial({ map: tLet, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
-    letreiroD.position.copy(aqui(44.6, 0, 22.5)); letreiroD.rotation.y = virado; cena.add(letreiroD);
-    /* entrada iluminada */
-    const portaD = new THREE.Mesh(new THREE.PlaneGeometry(12, 7), semNevoa(aditivo(COR.m, 0.75))); portaD.position.copy(aqui(44.9, 0, 3.5)); portaD.rotation.y = virado; cena.add(portaD);
+    bloco(50.4, 0, 16.6, 40, 6.4, 0.5, matBase); [13.3, 19.9].forEach((y) => bloco(50.1, 0, y, 40.4, 0.25, 0.3, neon(COR.m, 0.25)));
+    plano(50, 0, 16.6, 41, 6, luz(new THREE.MeshBasicMaterial({ map: tLet, depthWrite: false }), 0.3, 1));
+    /* fachos no céu */
+    const texFacho = textura(tela(64, 256, (g, w, h) => { const im = g.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = 1 - y / h, l = 0.06 + v * 0.42, b = Math.max(0, 1 - Math.abs(x / w - 0.5) / l), i = (y * w + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = 255; im.data[i + 3] = 255 * b * b * Math.pow(1 - v, 1.5); } g.putImageData(im, 0, 0); }));
+    [[-48, 0.42, COR.c], [-30, 0.2, COR.r], [30, -0.2, COR.r], [48, -0.42, COR.m]].forEach(([off, inc, cor]) => {
+      const geo = new THREE.PlaneGeometry(22, 120); geo.translate(0, 60, 0);
+      const f = new THREE.Mesh(geo, luz(aditivo(cor, 0.4, texFacho), 0.9)); f.position.copy(aqui(78, off, 0)); f.rotation.set(0, virado, inc, "YXZ"); cena.add(f);
+    });
+    /* espelhos d'água com o reflexo da torre e jatos de luz */
+    const texAgua = textura(tela(64, 256, (g, w, h) => { const l = g.createLinearGradient(0, 0, 0, h); l.addColorStop(0, "rgba(255,120,240,.95)"); l.addColorStop(0.4, "rgba(120,90,255,.6)"); l.addColorStop(1, "rgba(41,236,255,.25)"); g.fillStyle = l; g.fillRect(0, 0, w, h); for (let k = 0; k < 60; k++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.3})`; g.fillRect(Math.random() * w, Math.random() * h, 8 + Math.random() * 26, 1.4); } }));
+    [-1, 1].forEach((sl) => {
+      const agua = new THREE.Mesh(new THREE.PlaneGeometry(7, 34), luz(new THREE.MeshBasicMaterial({ map: texAgua }), 0.04, 0.6)); agua.rotation.set(-Math.PI / 2, 0, -hF); agua.position.copy(aqui(17, sl * 14, 0.34)); cena.add(agua);
+      for (let k = 0; k < 5; k++) plano(5 + k * 6.4, sl * 14, 3.4, 2.6, 6.4, luz(aditivo(0xbfe9ff, 0.7, texFacho), 0.12));
+    });
+    /* fogos: estouram uma vez na chegada */
+    [[-34, 74, COR.c], [36, 80, COR.m], [-14, 92, COR.a], [20, 98, COR.r], [-50, 60, COR.m], [52, 58, COR.c]].forEach(([off, y, cor], k) => {
+      const n = 90, ps = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u), t = i % 3 ? 1 : 0.62; ps.set([Math.cos(a) * r * t, u * t, Math.sin(a) * r * t], i * 3); }
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(ps, 3));
+      const pt = new THREE.Points(g, new THREE.PointsMaterial({ size: 2.6, map: texBrilho, color: cor, transparent: true, opacity: 0, fog: false, depthWrite: false, blending: THREE.AdditiveBlending }));
+      pt.position.copy(aqui(84, off, y)); pt.visible = false; pt.frustumCulled = false; cena.add(pt); fogos.push({ pt, y: pt.position.y, atraso: 0.5 + k * 0.32 });
+    });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { tArco.needsUpdate = true; tLet.needsUpdate = true; });
     /* alfinete flutuando sobre o prédio */
-    const pTopo = aqui(62, 0, 0);
-    pinoBaseY = fimP.y + 92;
-    pino.scale.setScalar(2.6);
+    const pTopo = aqui(65, 0, 0);
+    pinoBaseY = fimP.y + 64.2;
+    pino.scale.setScalar(1);
     pino.traverse((o) => { if (o.material) o.material.fog = false; });
     pino.position.set(pTopo.x, pinoBaseY, pTopo.z); cena.add(pino);
     posAnel = aqui(20, 0, 0.35);
-    miolo.position.z = 2.2;
+    miolo.position.set(-Math.sin(hF) * 2.1, 6, Math.cos(hF) * 2.1); miolo.material.color.setHex(0xffffff);
     anel = new THREE.Mesh(new THREE.RingGeometry(3, 3.6, 48), aditivo(COR.m, 0.8)); anel.rotation.x = -Math.PI / 2; if (posAnel) anel.position.copy(posAnel); cena.add(anel);
   }
 
@@ -795,7 +1005,7 @@
     const foco = window.HighwayFoco;
     if (foco && foco.etapas.length) {
       const k = foco.alvo();
-      if (k < 0) return D_POUSO;
+      if (k < 0) return paradas[0].d;
       const e = foco.etapas[k];
       if (e.parada === undefined) e.parada = paradas.find((p) => e.el.querySelector(p.sel)) || null;
       return e.parada ? e.parada.d : D_POUSO;
@@ -815,47 +1025,39 @@
   let dCam = D_POUSO, dAntes = D_POUSO, vel = 0, mx = 0, my = 0, alvoMx = 0, alvoMy = 0, tempo = 0;
   window.addEventListener("pointermove", (e) => { alvoMx = e.clientX / window.innerWidth - 0.5; alvoMy = e.clientY / window.innerHeight - 0.5; }, { passive: true });
   const olhar = new THREE.Vector3(), vMira = new THREE.Vector3();
-  /* trajeto da passagem: espiral do heliponto até a pista (curvas Catmull-Rom) */
+  /* VOO DE ABERTURA: um movimento só, do terraço até a parada do primeiro tópico. A câmera recua por cima do heliponto,
+     mostra o H, abre para a rodovia e pousa já enquadrada. O caminho é amostrado, alisado e reparametrizado para que
+     deslocamento + giro do olhar andem sempre no mesmo passo: sem puxadas e sem correção no final. */
   let trajeto = null;
   const vTraj = new THREE.Vector3(), vOlhar = new THREE.Vector3();
   const montarTrajeto = () => {
     const C = new THREE.Vector3(centroTorre.x, torreY + 1, centroTorre.z);
-    const longe = em(300), pouso = em(D_POUSO), antes = em(D_POUSO - 60), meio = em(D_POUSO - 28);
-    const angDe = (v) => Math.atan2(v.x - C.x, v.z - C.z);
-    const ang0 = angDe(longe);
-    const chegada = lado(antes, 2.6, 20);
-    const DOIS_PI = Math.PI * 2;
-    const m0 = (((angDe(chegada) - ang0) % DOIS_PI) + DOIS_PI) % DOIS_PI;
-    const opcoes = [m0, m0 - DOIS_PI, m0 + DOIS_PI, m0 - 2 * DOIS_PI].filter((v) => Math.abs(v) >= Math.PI * 1.2 && Math.abs(v) <= Math.PI * 2.25);
-    const varre = opcoes.length ? opcoes.sort((x, y) => Math.abs(x) - Math.abs(y))[0] : m0 + DOIS_PI;
-    const rFinal = Math.hypot(chegada.x - C.x, chegada.z - C.z);
-    const olharPista = lado(em(D_POUSO + 26), 1.2, 1.9);
-    const pts = [], olh = [];
-    const N = 10;
-    for (let k = 0; k < N; k++) {
-      const f = k / (N - 1);
-      const ang = ang0 + varre * f;
-      const abre = Math.pow(Math.max(0, (f - 0.5) / 0.5), 1.5);
-      const kz = window.innerWidth < 760 ? 1.6 : 1;
-      const raio = (14 + 9 * Math.min(f / 0.5, 1)) * kz + (rFinal - 23 * kz) * abre;
-      const alt = (torreY + 7.5) + Math.sin(Math.PI * Math.min(f / 0.55, 1)) * 9 * kz - abre * (torreY + 7.5 - chegada.y);
-      pts.push(new THREE.Vector3(C.x + Math.sin(ang) * raio, alt, C.z + Math.cos(ang) * raio));
-      /* o olhar vira aos poucos: da cidade para o heliponto e, no fim, para a pista */
-      const olharCidade = new THREE.Vector3(longe.x, 22, longe.z);
-      const paraHeli = suave(0, 0.6, f);
-      const w = Math.pow(Math.max(0, (f - 0.5) / 0.5), 1.3);
-      olh.push(new THREE.Vector3().lerpVectors(olharCidade, C, paraHeli).lerp(olharPista, w));
-    }
-    pts[N - 1].copy(chegada);
-    /* pouso longo e suave: a câmera vem descendo junto da pista até a altura de dirigir */
-    const PL = 6;
-    for (let k = 1; k <= PL; k++) {
-      const f = k / PL, e = 1 - Math.pow(1 - f, 2.2);
-      const d = (D_POUSO - 60) + 60 * f;
-      pts.push(lado(em(d), 2.6, 20 - (20 - 3.4) * e));
-      olh.push(lado(em(d + 26), 1.2, 1.9 + (1 - e) * 6));
-    }
-    trajeto = { pos: new THREE.CatmullRomCurve3(pts, false, "centripetal"), olhar: new THREE.CatmullRomCurve3(olh, false, "centripetal") };
+    const longe = em(300), kz = window.innerWidth < 760 ? 1.35 : 1, OFF = LARG / 2 + 92;
+    const dir0 = new THREE.Vector3(longe.x - C.x, 0, longe.z - C.z).normalize();
+    const chega = paradas[0], fimPos = lado(em(chega.d), 2.6, 3.4);
+    const fimMira = chega.alvo.clone().sub(fimPos); fimMira.y = 0; fimMira.setLength(26); fimMira.y = 26 * chega.incl; fimMira.add(fimPos);
+    const d0 = C.clone().addScaledVector(dir0, 14); d0.y = torreY + 7.5;
+    const P = (off, d, alt) => lado(em(d), off, alt);
+    const pts = [d0, P(OFF - 4, 112, torreY + 17), P(OFF - 14, 110 - 26 * kz, torreY + 24 * kz), P(OFF - 50, 60, torreY + 14), P(26, 62, 60), P(6, 84, 35), P(2.8, 118, 16), P(2.6, 160, 6.4), fimPos];
+    const olh = [new THREE.Vector3(longe.x, 22, longe.z), P(OFF - 14, 170, 40), C.clone(), P(38, 128, 34).lerp(C, 0.35), P(6, 142, 8), P(1, 156, 4), P(1, 176, 3), P(1.6, 200, 3.6), fimMira];
+    const cp = new THREE.CatmullRomCurve3(pts, false, "centripetal"), co = new THREE.CatmullRomCurve3(olh, false, "centripetal");
+    const N = 360, pos = [], dir = [];
+    for (let k = 0; k <= N; k++) { const p = cp.getPoint(k / N), o = co.getPoint(k / N).sub(p).normalize(); pos.push(p); dir.push(o); }
+    const alisar = (v, raio) => v.map((_, k) => {
+      const s = new THREE.Vector3(); let t = 0; const r = Math.min(raio, k, N - k);
+      for (let j = -r; j <= r; j++) { const w = r ? Math.cos((j / (r + 1)) * Math.PI / 2) ** 2 : 1; s.addScaledVector(v[k + j], w); t += w; }
+      return s.multiplyScalar(1 / t);
+    });
+    const pp = alisar(alisar(pos, 36), 36), dd = alisar(alisar(dir, 52), 52).map((v) => v.normalize());
+    const passo = [0];
+    for (let k = 1; k <= N; k++) passo.push(passo[k - 1] + Math.hypot(pp[k].distanceTo(pp[k - 1]), 115 * dd[k].angleTo(dd[k - 1])));
+    trajeto = { pp, dd, passo, N };
+  };
+  const noTrajeto = (g) => {
+    const { pp, dd, passo, N } = trajeto, x = g * passo[N];
+    let a = 0, b = N; while (b - a > 1) { const m = (a + b) >> 1; if (passo[m] <= x) a = m; else b = m; }
+    const f = clamp((x - passo[a]) / Math.max(1e-6, passo[b] - passo[a]), 0, 1);
+    vTraj.lerpVectors(pp[a], pp[b], f); vOlhar.lerpVectors(dd[a], dd[b], f).normalize().multiplyScalar(60).add(vTraj);
   };
 
   const suave = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -874,34 +1076,26 @@
       mira = w; vMira.copy(pa.alvo).sub(pos); vMira.y = 0; vMira.setLength(26); vMira.y = 26 * pa.incl; vMira.add(pos);
     }
     if (mira) { olhar.lerp(vMira, mira); rolagem *= 1 - mira; }
-    /* topo e passagem: um só movimento contínuo. A câmera sai da beira do terraço, contorna o heliponto
-       em espiral já se afastando do prédio e descendo, e entra na pista por trás, alinhada com a estrada. */
+    /* topo e voo de abertura (ver montarTrajeto) */
     const g = passS;
     let modoTerraco = 0;
     if (g < 0.999) {
       if (!trajeto) montarTrajeto();
-      /* começo bem lento (a câmera "solta" do terraço), meio fluido e chegada suave */
-      const u = clamp(g / 0.98, 0, 1);
-      const sR = (u - 0.25) / 0.75;
-      const tc = u < 0.25 ? 0.25 * Math.pow(u / 0.25, 2.2) * 0.62 : 0.155 + 0.845 * (1.5 * sR - 0.5 * sR * sR * sR);
-      trajeto.pos.getPoint(tc, vTraj);
-      trajeto.olhar.getPoint(tc, vOlhar);
-      const inicio = 1 - suave(0, 0.2, g);
+      noTrajeto(g);
+      const inicio = 1 - suave(0, 0.25, g);
       vTraj.x += mx * 2 * inicio; vTraj.y -= my * inicio;
-      vOlhar.x += mx * 40 * inicio; vOlhar.y -= my * 14 * inicio;
-      const fim = suave(0.86, 1, g);
-      const posPista = pos.clone(), olharPista = olhar.clone();
-      pos.copy(vTraj).lerp(posPista, fim);
-      olhar.copy(vOlhar).lerp(olharPista, fim);
-      rolagem = rolagem * fim + Math.sin(tc * Math.PI) * 0.32 * suave(0, 0.3, g) * (1 - fim);
-      modoTerraco = 1 - suave(0.72, 1, g);
+      vOlhar.x += mx * 9 * inicio; vOlhar.y -= my * 3 * inicio;
+      pos.copy(vTraj); olhar.copy(vOlhar); rolagem = 0;
+      modoTerraco = 1 - suave(0.45, 1, g);
     }
     cena.fog.density = DENS_NEVOA * (1 - modoTerraco) + 0.0032 * modoTerraco;
     cam.position.copy(pos);
     cam.lookAt(olhar);
     cam.rotateZ(rolagem);
     ceu.position.set(pos.x, 0, pos.z);
+    horizonte.position.set(pos.x, pos.y - 3.4, pos.z);
     /* ao chegar, a câmera fecha no cenário: é a "entrada" no tópico */
+    if (g < 0.999) { cam.fov = FOV_VIAGEM + (fovParada - FOV_VIAGEM) * suave(0.5, 1, g); cam.updateProjectionMatrix(); return; }
     const fov = FOV_VIAGEM + clamp(Math.abs(vel) * 0.18, 0, 4) + impulso * 3 - mira * (FOV_VIAGEM - fovParada);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * 0.12; cam.updateProjectionMatrix(); }
   };
@@ -937,9 +1131,11 @@
       dCam += velCam * dt;
       if (Math.abs(falta) < 0.02 && Math.abs(velCam) < 0.05) { dCam = alvo; velCam = 0; }
     }
+    /* no alto, a estrada já espera na primeira parada: o voo pousa nela, sem andar depois */
+    if (passS < 0.98 && window.HighwayFoco && window.HighwayFoco.etapas.length && window.HighwayFoco.alvo() <= 0) { dCam = dAntes = alvo; velCam = 0; }
     vel = (dCam - dAntes) / Math.max(dt, 0.001); dAntes = dCam;
     mx += (alvoMx - mx) * 0.04; my += (alvoMy - my) * 0.04;
-    passS += (passT - passS) * Math.min(1, dt * 5);
+    passS += (passT - passS) * Math.min(1, dt * 7);
     if (Math.abs(passT - passS) < 0.0005) passS = passT;
     moverCarros(dt);
     if (cancelas.length) {
@@ -952,6 +1148,21 @@
       });
     }
     if (pino) { pino.position.y = pinoBaseY; }
+    /* destino: as luzes sobem pela fachada no fim da viagem; ao se afastar, apagam para acender de novo na volta */
+    {
+      const dist = TRECHOS[11].parada - dCam;
+      const meta = reduz || dist < 34 ? 1 : dist > 78 ? 0 : acesoDestino;
+      if (acesoDestino !== meta || !luzesDestino.pronto) {
+        acesoDestino = reduz ? 1 : clamp(acesoDestino + Math.sign(meta - acesoDestino) * dt / (meta ? 1.9 : 0.4), 0, 1); luzesDestino.pronto = true;
+        luzesDestino.forEach((l) => { l.mat.opacity = l.cheio * (0.08 + 0.92 * suave(l.ordem * 0.75, l.ordem * 0.75 + 0.2, acesoDestino)); });
+      }
+      if (!reduz && dist < 12 && tFogos === -1) tFogos = 0;
+      if (dist > 78) tFogos = -1;
+      if (tFogos >= 0 && tFogos < 6) {
+        tFogos += dt;
+        fogos.forEach((f) => { const t = (tFogos - f.atraso) / 2.2; f.pt.visible = t > 0 && t < 1; if (f.pt.visible) { f.pt.scale.setScalar(20 * (1 - Math.pow(1 - t, 3))); f.pt.position.y = f.y - 7 * t * t; f.pt.material.opacity = Math.min(1, t * 12) * Math.pow(1 - t, 1.3); } });
+      }
+    }
     const fAlvo = window.HighwayFoco ? window.HighwayFoco.valor() : 0;
     focoS += (fAlvo - focoS) * Math.min(1, dt * 7);
     if (Math.abs(fAlvo - focoS) < 0.004) focoS = fAlvo;
@@ -972,5 +1183,5 @@
   if (window.gsap) window.gsap.ticker.add(quadro);
   else { const loop = () => { quadro(); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
 
-  window.HighwayEstrada = { medirAncoras, trechos: TRECHOS, paradas, total: TOTAL, impulso: (v) => { impulso = clamp(v, 0, 1); }, estado: () => ({ d: dCam, v: vel, alvo: dDaRolagem(window.scrollY) }), saltar: () => { const a = dDaRolagem(window.scrollY); dCam = dAntes = a; velCam = 0; vel = 0; passS = passT; }, passagem: (v) => { passT = clamp(v, 0, 1); } };
+  window.HighwayEstrada = { medirAncoras, trechos: TRECHOS, paradas, total: TOTAL, impulso: (v) => { impulso = clamp(v, 0, 1); }, estado: () => ({ voo: Math.abs(1 - passS), cam: [cam.position.x, cam.position.y, cam.position.z, cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w, cam.fov], d: dCam, v: vel, alvo: dDaRolagem(window.scrollY) }), saltar: () => { const a = dDaRolagem(window.scrollY); dCam = dAntes = a; velCam = 0; vel = 0; passS = passT; }, passagem: (v) => { passT = clamp(v, 0, 1); } };
 })();

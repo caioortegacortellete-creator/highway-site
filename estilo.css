@@ -1343,3 +1343,7 @@ main { overflow-x: clip; }
 .com-foco .etapa * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 /* a página não se reposiciona sozinha quando uma pergunta abre */
 .com-foco, .com-foco body { overflow-anchor: none; }
+
+/* durante o voo de abertura o toque não briga com a página */
+.voando { touch-action: none; }
+.voando body { touch-action: none; }
