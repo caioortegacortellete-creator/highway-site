@@ -744,6 +744,7 @@
     fovParada = emPe ? 56 : 44;
     const tv = Math.tan((fovParada / 2) * rad), th = tv * asp;
     paradas.length = 0;
+    if (window.HighwayFoco) window.HighwayFoco.etapas.forEach((e) => { e.parada = undefined; });
     TRECHOS.forEach((tr) => {
       const q = tr.quadro; if (!q) return;
       const larg = emPe && q.largEmPe ? q.largEmPe : q.larg;
@@ -770,24 +771,6 @@
     ancoras = [{ s: 0, d: D_POUSO, fixo: true }];
     let ultS = stP && stP.end > 2 ? stP.end : 0, dAnt = D_POUSO;
     if (ultS) ancoras.push({ s: ultS, d: D_POUSO, fixo: true });
-    const foco = window.HighwayFoco;
-    if (foco && foco.etapas.length) {
-      /* a estrada só anda no intervalo entre dois tópicos: sai quando o anterior some e já está parada quando o próximo surge */
-      foco.medir();
-      const H = foco.altura();
-      let sai = ultS;
-      foco.etapas.forEach((e) => {
-        const tr = TRECHOS.find((t) => t.sel !== "#hero" && e.el.querySelector(t.sel));
-        if (!tr) return;
-        const parada = Math.max(dAnt, tr.parada !== undefined ? tr.parada : tr.ini - (tr.sel === "#quiz" ? 2 : 22));
-        const chega = Math.max(sai + 1, e.topo - H * 0.3);
-        ancoras.push({ s: sai, d: dAnt, fixo: true }, { s: chega, d: parada });
-        dAnt = parada;
-        sai = Math.max(chega + 1, e.topo + e.alt - H * 0.8);
-      });
-      ancoras.push({ s: maxS + 2, d: dAnt, fixo: true });
-      return;
-    }
     TRECHOS.forEach((tr, i) => {
       if (i === 0) return;
       const el = $(tr.sel); if (!el) return;
@@ -802,6 +785,15 @@
   };
   const suaveA = (t) => t * t * (3 - 2 * t);
   const dDaRolagem = (s) => {
+    /* com os tópicos em foco, a estrada dirige até a parada do tópico da vez, sem depender de quanto se rolou */
+    const foco = window.HighwayFoco;
+    if (foco && foco.etapas.length) {
+      const k = foco.alvo();
+      if (k < 0) return D_POUSO;
+      const e = foco.etapas[k];
+      if (e.parada === undefined) e.parada = paradas.find((p) => e.el.querySelector(p.sel)) || null;
+      return e.parada ? e.parada.d : D_POUSO;
+    }
     for (let k = 0; k < ancoras.length - 1; k++) {
       const a = ancoras[k], b = ancoras[k + 1];
       if (s < b.s) return a.d + suaveA(clamp((s - a.s) / (b.s - a.s), 0, 1)) * (b.d - a.d);
@@ -813,7 +805,7 @@
   let impulso = 0, passT = 0, passS = 0, focoS = 0, focoCss = -1, conta = 0, aquecer = 12;
   const veuFoco = document.querySelector(".estrada-veu");
   let velCam = 0;
-  const VEL_MAX = 42, MACIO = 1.15, ACEL_MAX = 60;
+  const VEL_MAX = 42, MACIO = 1.15, ACEL_MAX = 80;
   let dCam = D_POUSO, dAntes = D_POUSO, vel = 0, mx = 0, my = 0, alvoMx = 0, alvoMy = 0, tempo = 0;
   window.addEventListener("pointermove", (e) => { alvoMx = e.clientX / window.innerWidth - 0.5; alvoMy = e.clientY / window.innerHeight - 0.5; }, { passive: true });
   const olhar = new THREE.Vector3(), vMira = new THREE.Vector3();
@@ -931,7 +923,7 @@
     else {
       /* a câmera segue o ponto da rolagem com amortecimento crítico: arranca e freia aos poucos,
          sem passar do ponto nem dar ré. MACIO = segundos de freada; VEL_MAX segura o ritmo da viagem. */
-      const falta = alvo - dCam, limite = VEL_MAX + Math.max(0, Math.abs(falta) - 110) * 0.6;
+      const falta = alvo - dCam, limite = VEL_MAX + Math.max(0, Math.abs(falta) - 60) * 0.6;
       const w = 2 / MACIO, puxa = clamp(falta, -limite * MACIO, limite * MACIO);
       const acel = w * w * puxa - 2 * w * velCam;
       /* só a arrancada tem teto; a freada é livre para nunca passar do ponto */
@@ -955,7 +947,7 @@
     }
     if (pino) { pino.position.y = pinoBaseY; }
     const fAlvo = window.HighwayFoco ? window.HighwayFoco.valor() : 0;
-    focoS += (fAlvo - focoS) * Math.min(1, dt * 3.4);
+    focoS += (fAlvo - focoS) * Math.min(1, dt * 7);
     if (Math.abs(fAlvo - focoS) < 0.004) focoS = fAlvo;
     const fc = Math.round(focoS * 100) / 100;
     if (fc !== focoCss) {
