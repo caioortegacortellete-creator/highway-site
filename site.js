@@ -44,6 +44,76 @@
     gsap.ticker.add((t) => lenis.raf(t * 1000));
     gsap.ticker.lagSmoothing(0);
   }
+  /* ---------- viagem x foco ----------
+     Entre um tópico e outro só existe a estrada. Quando ela chega à parada, a câmera fecha, a estrada
+     desfoca e o tópico surge no lugar dela, parado na tela. Ao continuar, o tópico passa pela câmera e a estrada volta. */
+  const foco = (() => {
+    const etapas = animar && raiz.classList.contains("js") && window.THREE ? $$(".etapa").map((el) => ({ el, ultima: el.classList.contains("ultima"), topo: 0, alt: 0, ativo: null })) : [];
+    let vh = window.innerHeight, valor = 0, porta = 0, cheioDesde = 0;
+    if (!etapas.length) return { etapas, medir() {}, valor: () => 0, altura: () => vh, topoDe: (el) => el.getBoundingClientRect().top + window.scrollY, abrir() {} };
+    raiz.classList.add("com-foco");
+    const passo = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+    const limpar = () => etapas.forEach((e) => { e.el.style.transform = ""; e.el.style.willChange = ""; e.camada = false; e.ativo = null; });
+    const medir = () => {
+      limpar();
+      vh = window.innerHeight;
+      etapas.forEach((e) => { const r = e.el.getBoundingClientRect(); e.topo = r.top + window.scrollY; e.alt = r.height; });
+    };
+    const aplicar = () => {
+      const y = window.scrollY, agora = performance.now();
+      let maior = 0;
+      etapas.forEach((e) => {
+        const T = e.topo - y, B = T + e.alt;
+        let op = 1, ty = 0, esc = 1, oy = 0;
+        if (T >= vh || (!e.ultima && B <= 0)) op = 0; /* fora de cena */
+        else if (T > 0) { const k = passo(0.48, 0.94, 1 - T / vh); op = k; ty = -T; esc = 0.84 + 0.16 * k; oy = vh * 0.46; }
+        else if (!e.ultima && B < vh) { const k = passo(0.02, 0.42, 1 - B / vh); op = 1 - k; ty = vh - B; esc = 1 + 0.16 * k; oy = e.alt - vh * 0.54; }
+        maior = Math.max(maior, op);
+        e.op = op; e.ty = ty; e.esc = esc; e.oy = oy;
+        /* deixa a camada pronta pouco antes da entrada, para a passagem não engasgar */
+        const camada = T < vh * 1.7 && T > 0 || (!e.ultima && B < vh && B > -vh * 0.7);
+        if (camada !== e.camada) { e.camada = camada; e.el.style.willChange = camada ? "transform, opacity" : ""; }
+      });
+      /* a porta só abre quando a estrada chegou à parada (ou depois de um instante, para nunca segurar a leitura) */
+      if (maior < 0.01) { porta = 0; cheioDesde = 0; }
+      else {
+        if (!cheioDesde) cheioDesde = agora;
+        const E = window.HighwayEstrada, est = E && E.estado ? E.estado() : null;
+        const chegou = !est || Math.abs(est.alvo - est.d) < 9;
+        if (porta > 0 || chegou || agora - cheioDesde > 1300) porta = Math.min(1, porta + 0.045);
+      }
+      valor = maior * porta;
+      etapas.forEach((e) => {
+        const op = e.op * porta;
+        const chave = op.toFixed(3) + "|" + e.ty.toFixed(1) + e.camada;
+        if (chave === e.ativo) return;
+        e.ativo = chave;
+        const st = e.el.style;
+        st.opacity = op > 0.995 ? "" : Math.max(op, e.camada ? 0.002 : 0).toFixed(3); /* 0.002: já desenhado, ainda invisível */
+        st.pointerEvents = op < 0.6 ? "none" : "";
+        /* sem transform quando o tópico está em cena: os trechos presos (position: fixed) dependem disso */
+        if (e.ty === 0 && e.esc === 1) { st.transform = ""; st.transformOrigin = ""; }
+        else { st.transformOrigin = `50% ${e.oy.toFixed(0)}px`; st.transform = `translate3d(0, ${e.ty.toFixed(1)}px, 0) scale(${e.esc.toFixed(4)})`; }
+      });
+    };
+    ScrollTrigger.addEventListener("refreshInit", limpar);
+    ScrollTrigger.addEventListener("refresh", () => { medir(); aplicar(); });
+    gsap.ticker.add(aplicar);
+    medir();
+    return {
+      etapas, medir, valor: () => valor, altura: () => vh,
+      abrir: () => { porta = 1; },
+      topoDe: (el) => {
+        const e = etapas.find((x) => x.el.contains(el));
+        if (!e) return el.getBoundingClientRect().top + window.scrollY;
+        const antes = e.el.style.transform; e.el.style.transform = "";
+        const t = el.getBoundingClientRect().top + window.scrollY; e.el.style.transform = antes;
+        return el.parentElement === e.el || (el.parentElement && el.parentElement.classList.contains("pin-spacer")) ? e.topo : t;
+      }
+    };
+  })();
+  window.HighwayFoco = foco;
+
   const irPara = (alvo) => {
     const topo = parseFloat(getComputedStyle(raiz).getPropertyValue("--topo-h")) || 70;
     if (lenis) lenis.scrollTo(alvo, { offset: alvo === 0 ? 0 : -topo - 10, duration: 1.4 });
@@ -56,6 +126,7 @@
   const posicaoDe = (alvo) => {
     const topo = parseFloat(getComputedStyle(raiz).getPropertyValue("--topo-h")) || 70;
     if (alvo === 0) return 0;
+    if (foco.etapas.length) return Math.ceil(foco.topoDe(alvo)) + 1;
     return alvo.getBoundingClientRect().top + window.scrollY - (alvo.id === "contato" || alvo.id === "planos" || alvo.id === "duvidas" || alvo.id === "como-funciona" ? topo + 10 : 0);
   };
   const rotuloDe = (alvo) => {
@@ -84,7 +155,7 @@
         const y = posicaoDe(alvo);
         if (lenis) lenis.scrollTo(y, { immediate: true, force: true }); else window.scrollTo(0, y);
         ScrollTrigger.update();
-        requestAnimationFrame(() => { const E = window.HighwayEstrada; if (E && E.saltar) E.saltar(); });
+        requestAnimationFrame(() => { const E = window.HighwayEstrada; if (E && E.saltar) E.saltar(); foco.abrir(); });
       }, null, 0.75)
       .to(".vg-placa", { scale: 1.25, opacity: 0, filter: "blur(8px)", duration: 0.35, ease: "power2.in" }, 1.45)
       .to(".vg-faixa", { opacity: 0, duration: 0.25 }, 1.5)
@@ -101,7 +172,8 @@
     e.preventDefault();
     const doMenu = !!a.closest(".pm-lista, .marca");
     fecharMenu();
-    if (doMenu) viajarPara(alvo); else irPara(alvo);
+    /* qualquer salto longo usa a viagem; rolar o site inteiro de uma vez cansa a vista */
+    if (doMenu || Math.abs(posicaoDe(alvo) - window.scrollY) > window.innerHeight * 1.2) viajarPara(alvo); else irPara(alvo);
   });
 
   /* ---------- botão de menu e painel lateral (estilo Firsight) ---------- */
@@ -355,7 +427,7 @@
           const E = window.HighwayEstrada;
           if (E && E.passagem) E.passagem(p);
           if (E && E.impulso) E.impulso(Math.sin(Math.PI * clamp((p - 0.74) / 0.26, 0, 1)));
-          if (veuP) veuP.style.setProperty("--veu", (0.12 + clamp((p - 0.78) / 0.22, 0, 1) * 0.34).toFixed(3));
+          if (veuP) veuP.style.setProperty("--veu", (0.12 + clamp((p - 0.78) / 0.22, 0, 1) * (foco.etapas.length ? -0.04 : 0.34)).toFixed(3));
         }
       }
     });
@@ -394,9 +466,9 @@
     const mm = gsap.matchMedia();
     mm.add("(min-width: 1081px)", () => {
       const cenas = $$(".cena");
-      gsap.set(cenas, { opacity: 0.22, y: 40, "--prog": 0, "--aceso": 0 });
-      const tl = gsap.timeline({ scrollTrigger: { trigger: ".caminho", start: "top top", end: "+=220%", pin: true, scrub: 0.8, anticipatePin: 1 } });
-      tl.from(".caminho .cab", { y: 40, opacity: 0, duration: 0.6 });
+      gsap.set(cenas, { opacity: 0.38, y: 26, "--prog": 0, "--aceso": 0 });
+      const tl = gsap.timeline({ scrollTrigger: { trigger: ".caminho", start: "top top", end: "+=220%", pin: true, scrub: 0.8 } });
+      gsap.set(cenas[0], { opacity: 1, y: 0 });
       cenas.forEach((cena, k) => {
         tl.to(cena, { opacity: 1, y: 0, duration: 0.6 }, k === 0 ? ">-0.2" : ">")
           .to(cena, { "--prog": 1, duration: 0.6, ease: "none" }, "<")
@@ -534,7 +606,7 @@
       const mm = gsap.matchMedia();
       mm.add("(min-width: 901px)", () => {
         stCf = ScrollTrigger.create({
-          trigger: ".portfolio", start: "top top", end: () => "+=" + (N - 1) * 330, pin: true, anticipatePin: 1,
+          trigger: ".portfolio", start: "top top", end: () => "+=" + (N - 1) * 330, pin: true,
           snap: { snapTo: 1 / (N - 1), duration: { min: 0.25, max: 0.7 }, delay: 0.12, ease: "power2.inOut" },
           onUpdate: (s) => { alvo = s.progress * (N - 1); }
         });
@@ -947,7 +1019,7 @@
     timerWpp = setTimeout(() => wpp.classList.add("chama"), 7000);
   }
   acordarWpp();
-  if (animar) gsap.from(wpp, { scale: 0, duration: 0.6, ease: "back.out(2)", delay: usarAbertura ? 2.4 : 1 });
+  if (animar && wpp) gsap.fromTo(wpp, { scale: 0, transition: "none" }, { scale: 1, duration: 0.6, ease: "back.out(2)", delay: usarAbertura ? 2.4 : 1, clearProps: "transform,transition" });
 
   /* ---------- cidade neon do rodapé ---------- */
   const cidadeRodape = $("#cidade");

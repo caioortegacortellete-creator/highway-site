@@ -79,7 +79,7 @@
     { sel: "#portfolio", giro: 0, sobe: 0, tema: "outdoors", min: 100 },
     { sel: "#pista", giro: 45, sobe: 18, tema: "rampa", min: 64 },
     { sel: "#planos", giro: 0, sobe: 0, tema: "pedagio", min: 50 },
-    { sel: "#quiz", giro: -70, sobe: 0, tema: "elevado", min: 50 },
+    { sel: "#quiz", giro: -70, sobe: 0, tema: "elevado", min: 64 },
     { sel: "#como-funciona", giro: 0, sobe: -18, tema: "descida", min: 64 },
     { sel: ".porque", giro: 35, sobe: 0, tema: "tunel", min: 50 },
     { sel: "#equipe", giro: 0, sobe: 0, tema: "passarela", min: 70 },
@@ -100,7 +100,7 @@
       let prox = null;
       for (let k = i + 1; k < TRECHOS.length && prox === null; k++) prox = tops[k];
       const span = tops[i] === null ? 0 : Math.max(0, (prox === null ? fimDoc : prox) - tops[i]);
-      tr.L = Math.round(clamp(span * RITMO, tr.min, 260) / 2) * 2;
+      tr.L = Math.round(clamp(span * RITMO, tr.min, 110) / 2) * 2;
     });
   }
   const PASSO = 2;
@@ -753,6 +753,24 @@
     ancoras = [{ s: 0, d: D_POUSO, fixo: true }];
     let ultS = stP && stP.end > 2 ? stP.end : 0, dAnt = D_POUSO;
     if (ultS) ancoras.push({ s: ultS, d: D_POUSO, fixo: true });
+    const foco = window.HighwayFoco;
+    if (foco && foco.etapas.length) {
+      /* a estrada só anda no intervalo entre dois tópicos: sai quando o anterior some e já está parada quando o próximo surge */
+      foco.medir();
+      const H = foco.altura();
+      let sai = ultS;
+      foco.etapas.forEach((e) => {
+        const tr = TRECHOS.find((t) => t.sel !== "#hero" && e.el.querySelector(t.sel));
+        if (!tr) return;
+        const parada = Math.max(dAnt, tr.parada !== undefined ? tr.parada : tr.ini - (tr.sel === "#quiz" ? 2 : 22));
+        const chega = Math.max(sai + 1, e.topo - H * 0.56);
+        ancoras.push({ s: sai, d: dAnt, fixo: true }, { s: chega, d: parada });
+        dAnt = parada;
+        sai = Math.max(chega + 1, e.topo + e.alt - H * 0.8);
+      });
+      ancoras.push({ s: maxS + 2, d: dAnt, fixo: true });
+      return;
+    }
     TRECHOS.forEach((tr, i) => {
       if (i === 0) return;
       const el = $(tr.sel); if (!el) return;
@@ -775,7 +793,8 @@
   };
 
   /* ---------- câmera ---------- */
-  let impulso = 0, passT = 0, passS = 0;
+  let impulso = 0, passT = 0, passS = 0, focoS = 0, focoCss = -1, conta = 0, aquecer = 12;
+  const veuFoco = document.querySelector(".estrada-veu");
   let velCam = 0;
   const VEL_MAX = 42;
   let dCam = D_POUSO, dAntes = D_POUSO, vel = 0, mx = 0, my = 0, alvoMx = 0, alvoMy = 0, tempo = 0;
@@ -858,7 +877,8 @@
     cam.lookAt(olhar);
     cam.rotateZ(rolagem);
     ceu.position.set(pos.x, 0, pos.z);
-    const fov = 62 + clamp(Math.abs(vel) * 0.18, 0, 4) + impulso * 3;
+    /* ao chegar, a câmera fecha no cenário: é a "entrada" no tópico */
+    const fov = 62 + clamp(Math.abs(vel) * 0.18, 0, 4) + impulso * 3 - focoS * 20;
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * 0.12; cam.updateProjectionMatrix(); }
   };
 
@@ -885,7 +905,7 @@
     else {
       /* limite de velocidade: a estrada nunca passa de VEL_MAX (unidades/s), acelera e freia suave.
          Em saltos grandes (menu), o limite cresce para não demorar demais. */
-      const falta = alvo - dCam, limite = VEL_MAX + Math.max(0, Math.abs(falta) - 450) * 0.6;
+      const falta = alvo - dCam, limite = VEL_MAX + Math.max(0, Math.abs(falta) - 110) * 0.6;
       const desejada = clamp(falta * 1.6, -limite, limite);
       velCam += (desejada - velCam) * Math.min(1, dt * 2.2);
       dCam += velCam * dt;
@@ -906,7 +926,21 @@
       });
     }
     if (pino) { pino.position.y = pinoBaseY; }
+    const fAlvo = window.HighwayFoco ? window.HighwayFoco.valor() : 0;
+    focoS += (fAlvo - focoS) * Math.min(1, dt * 7);
+    if (Math.abs(fAlvo - focoS) < 0.004) focoS = fAlvo;
+    const fc = Math.round(focoS * 50) / 50;
+    if (fc !== focoCss) {
+      focoCss = fc;
+      cv.style.filter = fc ? `blur(${(fc * (leve ? 8 : 13)).toFixed(1)}px) saturate(${(1 - fc * 0.5).toFixed(2)}) brightness(${(1 - fc * 0.5).toFixed(2)})` : "";
+      cv.style.transform = fc ? `scale(${(1 + fc * 0.06).toFixed(3)})` : "";
+      if (veuFoco) veuFoco.style.setProperty("--foco", fc);
+    }
+    /* prepara o desfoque logo na abertura, para a primeira chegada não engasgar */
+    if (aquecer > 0 && !fc) cv.style.filter = --aquecer ? "blur(3px) saturate(.9) brightness(.9)" : "";
     posicionar();
+    /* desfocada, a estrada não precisa de todos os quadros */
+    if (focoS === 1 && ++conta % 2) return;
     renderer.render(cena, cam);
   };
   if (window.gsap) window.gsap.ticker.add(quadro);

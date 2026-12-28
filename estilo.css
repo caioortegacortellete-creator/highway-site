@@ -1311,3 +1311,25 @@ h1 em, h2 em, .hist-legenda em, .quiz-resultado h3 em { font-family: var(--f-des
 @media (max-width: 600px) { .pista-grade { padding: 22px 12px; border-radius: 20px; } }
 .pista-sub { color: var(--texto); font-size: 15.5px; line-height: 1.6; max-width: 36ch; }
 @media (max-width: 960px) { .pista-sub { margin-inline: auto; } }
+
+/* =========================================================
+   VIAGEM x FOCO: entre os tópicos só a estrada; no tópico, a estrada desfoca
+   ========================================================= */
+.so-estrada { display: none; }
+.com-foco.com-3d .so-estrada { display: block; height: 40vh; pointer-events: none; }
+.com-foco .etapa { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
+.com-foco .etapa.presa { display: block; }
+.com-foco .etapa.presa > section:first-child, .com-foco .etapa.presa > .pin-spacer > section { min-height: 100vh; }
+@media (max-width: 900px) { .com-foco.com-3d .so-estrada { height: 25vh; } }
+.com-foco .estrada-veu::after { content: ""; position: absolute; inset: 0; background: #070916; opacity: calc(var(--foco, 0) * .5); }
+/* nos tópicos, os mesmos neons em versão mais calma; a cor forte fica para a estrada */
+.com-foco .etapa {
+  --neon-c: #74d3e6; --neon-m: #dc86d6; --neon-r: #a68be0; --neon-v: #7fdcb2;
+  --n1: #74d3e6; --n2: #a68be0; --n3: #dc86d6;
+  --rastro: linear-gradient(100deg, #8edcea, #9fa6f0 52%, #d59be0);
+}
+.com-foco .etapa h2 em { background-image: var(--rastro); filter: none; animation: none; }
+/* o tópico cresce ao passar pela câmera: nada pode alargar a página */
+main { overflow-x: clip; }
+/* com a estrada já desfocada, o vidro de cada cartão seria um segundo desfoque: pesa e não aparece */
+.com-foco .etapa * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
